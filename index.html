@@ -1,0 +1,2651 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SIMP-PP | Sistem Monitoring Permohonan Penerjemahan Peraturan - Ditjen PP</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Supabase JS SDK v2 -->
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <!-- jsPDF & AutoTable untuk Ekspor PDF Resmi -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
+    <!-- Google Fonts: Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <!-- Font Awesome Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                    },
+                    colors: {
+                        gov: {
+                            navy: '#1E3A8A',
+                            dark: '#0F172A',
+                            accent: '#2563EB',
+                            gold: '#D97706'
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+</head>
+<body class="bg-slate-50 text-slate-800 font-sans antialiased min-h-screen flex flex-col">
+
+    <!-- Toast Notification Container -->
+    <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+    <!-- Top Institutional Navbar -->
+    <header class="bg-gov-navy text-white shadow-md sticky top-0 z-30">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between py-4 gap-3">
+                <div class="flex items-center gap-3.5">
+                    <div class="w-11 h-11 rounded-xl bg-white/10 border border-white/20 flex items-center justify-center shrink-0 shadow-inner">
+                        <i class="fa-solid fa-scale-balanced text-amber-400 text-xl"></i>
+                    </div>
+                    <div>
+                        <div class="flex items-center gap-2">
+                            <span class="text-xs font-semibold uppercase tracking-wider px-2 py-0.5 rounded bg-blue-800/80 text-blue-100 border border-blue-700">Direktorat Jenderal Peraturan Perundang-undangan</span>
+                        </div>
+                        <h1 class="text-lg sm:text-xl font-bold tracking-tight text-white mt-0.5">
+                            Sistem Monitoring Penerjemahan & Kinerja Harian
+                        </h1>
+                    </div>
+                </div>
+                <div class="flex flex-wrap items-center gap-2">
+                    <button onclick="syncFromCloud(true)" id="btn-sync-cloud" class="text-xs bg-white/10 hover:bg-white/20 text-white px-3 py-1.5 rounded-lg border border-white/15 flex items-center gap-1.5 transition" title="Muat ulang data terbaru dari Supabase">
+                        <i id="sync-icon" class="fa-solid fa-rotate text-sky-300"></i>
+                        <span>Sinkronkan</span>
+                    </button>
+                    <button onclick="openSupabaseConfigModal()" id="btn-db-status" class="text-xs bg-white/10 hover:bg-white/20 text-white px-3 py-1.5 rounded-lg border border-white/15 flex items-center gap-1.5 transition" title="Konfigurasi Koneksi Database Supabase">
+                        <span id="db-status-dot" class="w-2 h-2 rounded-full bg-amber-400"></span>
+                        <span id="db-status-text">Konfigurasi Supabase</span>
+                    </button>
+                    <span class="text-xs text-blue-200 bg-white/10 px-3 py-1.5 rounded-lg border border-white/15 flex items-center gap-1.5">
+                        <i class="fa-regular fa-calendar-check text-amber-400"></i>
+                        <span id="header-current-date"></span>
+                    </span>
+                </div>
+            </div>
+
+            <!-- Navigation Tabs -->
+            <nav class="flex gap-1 border-t border-blue-800/80 pt-2 -mb-px overflow-x-auto" aria-label="Navigasi Utama">
+                <button id="tab-btn-monitoring" onclick="switchMainTab('monitoring')" class="px-4 py-2.5 text-xs sm:text-sm font-semibold rounded-t-lg bg-slate-50 text-gov-navy border-b-2 border-amber-500 flex items-center gap-2 transition shrink-0">
+                    <i class="fa-solid fa-folder-tree"></i>
+                    <span>Monitoring Permohonan Penerjemahan</span>
+                    <span id="tab-badge-monitoring" class="px-2 py-0.5 text-[11px] font-bold rounded-full bg-blue-100 text-gov-navy">0</span>
+                </button>
+                <button id="tab-btn-kinerja" onclick="switchMainTab('kinerja')" class="px-4 py-2.5 text-xs sm:text-sm font-medium rounded-t-lg text-blue-100 hover:text-white hover:bg-white/10 flex items-center gap-2 transition shrink-0">
+                    <i class="fa-solid fa-calendar-day"></i>
+                    <span>Rencana Kinerja Harian</span>
+                    <span id="tab-badge-kinerja" class="px-2 py-0.5 text-[11px] font-bold rounded-full bg-white/15 text-white">0</span>
+                </button>
+            </nav>
+        </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
+
+        <!-- ================================================================= -->
+        <!-- TAB 1: MONITORING PERMOHONAN PENERJEMAHAN                         -->
+        <!-- ================================================================= -->
+        <div id="view-monitoring" class="space-y-6">
+            <!-- Action Toolbar -->
+            <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                    <h2 class="text-base font-bold text-slate-900">Monitoring Permohonan Penerjemahan Peraturan</h2>
+                    <p class="text-xs text-slate-500 mt-0.5">Data dan berkas (.docx / .pdf maks. 2 file per tahap) tersimpan terpusat di Cloud Database Supabase.</p>
+                </div>
+                <div class="flex flex-wrap items-center gap-2">
+                    <button onclick="openConfirmClearAllModal()" class="px-3 py-2 text-xs font-medium rounded-lg bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 transition flex items-center gap-1.5" title="Kosongkan seluruh data permohonan">
+                        <i class="fa-solid fa-trash-can"></i>
+                        <span>Hapus Semua Data</span>
+                    </button>
+                    <button onclick="exportMonitoringPDF()" class="px-3.5 py-2 text-xs font-semibold rounded-lg bg-rose-600 hover:bg-rose-700 text-white shadow-sm transition flex items-center gap-1.5">
+                        <i class="fa-solid fa-file-pdf text-sm"></i>
+                        <span>Ekspor Monitoring PDF</span>
+                    </button>
+                    <button onclick="openAddModal()" class="px-4 py-2 text-xs font-semibold rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 shadow-sm transition flex items-center gap-1.5">
+                        <i class="fa-solid fa-plus"></i>
+                        <span>Tambah Permohonan</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- KPI Summary Cards -->
+            <section aria-label="Ringkasan Statistik" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                <div onclick="quickFilter('ALL')" class="cursor-pointer bg-white rounded-xl p-5 border border-slate-200 shadow-sm hover:shadow-md hover:border-blue-300 transition group">
+                    <div class="flex items-start justify-between">
+                        <div>
+                            <p class="text-xs font-semibold uppercase tracking-wider text-slate-500">Total Permohonan</p>
+                            <p id="kpi-total" class="text-3xl font-bold text-slate-900 mt-1.5">0</p>
+                        </div>
+                        <div class="w-11 h-11 rounded-xl bg-blue-50 text-gov-navy flex items-center justify-center group-hover:bg-gov-navy group-hover:text-white transition">
+                            <i class="fa-solid fa-folder-open text-lg"></i>
+                        </div>
+                    </div>
+                    <div class="mt-3 pt-3 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
+                        <span>Seluruh Permohonan Masuk</span>
+                        <span class="text-gov-navy font-medium group-hover:underline">Semua →</span>
+                    </div>
+                </div>
+
+                <div onclick="quickFilter('TRANSLATION')" class="cursor-pointer bg-white rounded-xl p-5 border border-slate-200 shadow-sm hover:shadow-md hover:border-sky-300 transition group">
+                    <div class="flex items-start justify-between">
+                        <div>
+                            <p class="text-xs font-semibold uppercase tracking-wider text-slate-500">Terjemah & Penyuntingan</p>
+                            <p id="kpi-translation" class="text-3xl font-bold text-sky-600 mt-1.5">0</p>
+                        </div>
+                        <div class="w-11 h-11 rounded-xl bg-sky-50 text-sky-600 flex items-center justify-center group-hover:bg-sky-600 group-hover:text-white transition">
+                            <i class="fa-solid fa-language text-lg"></i>
+                        </div>
+                    </div>
+                    <div class="mt-3 pt-3 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
+                        <span>Tahap 1 – 2 (Disposisi & Sunting)</span>
+                        <span class="text-sky-600 font-medium group-hover:underline">Filter →</span>
+                    </div>
+                </div>
+
+                <div onclick="quickFilter('REVIEW_PARAF')" class="cursor-pointer bg-white rounded-xl p-5 border border-slate-200 shadow-sm hover:shadow-md hover:border-amber-300 transition group">
+                    <div class="flex items-start justify-between">
+                        <div>
+                            <p class="text-xs font-semibold uppercase tracking-wider text-slate-500">Pembahasan & Proses Paraf</p>
+                            <p id="kpi-review" class="text-3xl font-bold text-amber-600 mt-1.5">0</p>
+                        </div>
+                        <div class="w-11 h-11 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center group-hover:bg-amber-500 group-hover:text-white transition">
+                            <i class="fa-solid fa-file-signature text-lg"></i>
+                        </div>
+                    </div>
+                    <div class="mt-3 pt-3 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
+                        <span>Tahap 3 – 7 (Rapat, Paraf, Pengajuan)</span>
+                        <span class="text-amber-600 font-medium group-hover:underline">Filter →</span>
+                    </div>
+                </div>
+
+                <div onclick="quickFilter('COMPLETED')" class="cursor-pointer bg-white rounded-xl p-5 border border-slate-200 shadow-sm hover:shadow-md hover:border-emerald-300 transition group">
+                    <div class="flex items-start justify-between">
+                        <div>
+                            <p class="text-xs font-semibold uppercase tracking-wider text-slate-500">Selesai (Terjemahan Resmi)</p>
+                            <p id="kpi-completed" class="text-3xl font-bold text-emerald-600 mt-1.5">0</p>
+                        </div>
+                        <div class="w-11 h-11 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center group-hover:bg-emerald-600 group-hover:text-white transition">
+                            <i class="fa-solid fa-circle-check text-lg"></i>
+                        </div>
+                    </div>
+                    <div class="mt-3 pt-3 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
+                        <span>Tahap 8 (Surat Hasil Terbit)</span>
+                        <span class="text-emerald-600 font-medium group-hover:underline">Filter →</span>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Workflow Legend Strip -->
+            <section class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
+                <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                    <div class="flex items-center gap-2 text-xs font-semibold text-slate-700 shrink-0">
+                        <i class="fa-solid fa-diagram-project text-gov-navy"></i>
+                        <span>Alur 8 Tahapan Proses:</span>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
+                        <span class="px-2.5 py-1 rounded-md bg-slate-100 text-slate-700 font-medium">1. Disposisi Pimpinan ke Penerjemah</span>
+                        <i class="fa-solid fa-chevron-right text-slate-300 text-[9px]"></i>
+                        <span class="px-2.5 py-1 rounded-md bg-sky-50 text-sky-800 font-medium">2. Proses Penyuntingan</span>
+                        <i class="fa-solid fa-chevron-right text-slate-300 text-[9px]"></i>
+                        <span class="px-2.5 py-1 rounded-md bg-indigo-50 text-indigo-800 font-medium">3. Rapat Pembahasan</span>
+                        <i class="fa-solid fa-chevron-right text-slate-300 text-[9px]"></i>
+                        <span class="px-2.5 py-1 rounded-md bg-violet-50 text-violet-800 font-medium">4. Selesai Pembahasan</span>
+                        <i class="fa-solid fa-chevron-right text-slate-300 text-[9px]"></i>
+                        <span class="px-2.5 py-1 rounded-md bg-amber-50 text-amber-800 font-medium">5. Proses Surat Paraf Dirjen PP</span>
+                        <i class="fa-solid fa-chevron-right text-slate-300 text-[9px]"></i>
+                        <span class="px-2.5 py-1 rounded-md bg-orange-50 text-orange-800 font-medium">6. Paraf Pimpinan Eselon II Pemohon</span>
+                        <i class="fa-solid fa-chevron-right text-slate-300 text-[9px]"></i>
+                        <span class="px-2.5 py-1 rounded-md bg-blue-50 text-blue-800 font-medium">7. Surat Pengajuan Terjemahan Resmi (TTD Dirjen PP)</span>
+                        <i class="fa-solid fa-chevron-right text-slate-300 text-[9px]"></i>
+                        <span class="px-2.5 py-1 rounded-md bg-emerald-50 text-emerald-800 font-semibold border border-emerald-200">8. Surat Hasil Terjemahan Resmi Dirjen PP</span>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Search & Filter Bar -->
+            <section class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
+                <div class="grid grid-cols-1 md:grid-cols-12 gap-3">
+                    <div class="md:col-span-5 relative">
+                        <i class="fa-solid fa-magnifying-glass text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 text-sm"></i>
+                        <input type="text" id="filter-search" oninput="applyFilters()" placeholder="Cari nama peraturan, nomor surat, atau instansi..." class="w-full pl-10 pr-4 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white transition">
+                    </div>
+
+                    <div class="md:col-span-3">
+                        <select id="filter-stage" onchange="applyFilters()" class="w-full px-3 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white transition">
+                            <option value="ALL">Semua Tahapan Proses (1 - 8)</option>
+                            <option value="GROUP_TRANSLATION">Kelompok: Penerjemahan & Sunting (1-2)</option>
+                            <option value="GROUP_REVIEW">Kelompok: Pembahasan & Paraf (3-7)</option>
+                            <option value="1">Tahap 1: Disposisi Pimpinan ke Penerjemah</option>
+                            <option value="2">Tahap 2: Proses Penyuntingan</option>
+                            <option value="3">Tahap 3: Rapat Pembahasan</option>
+                            <option value="4">Tahap 4: Selesai Pembahasan</option>
+                            <option value="5">Tahap 5: Proses Surat Paraf Dirjen PP</option>
+                            <option value="6">Tahap 6: Paraf Pimpinan Eselon II Pemohon</option>
+                            <option value="7">Tahap 7: Surat Pengajuan Terjemahan Resmi</option>
+                            <option value="8">Tahap 8: Surat Hasil Terjemahan Resmi (Selesai)</option>
+                        </select>
+                    </div>
+
+                    <div class="md:col-span-2">
+                        <select id="filter-agency" onchange="applyFilters()" class="w-full px-3 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white transition">
+                            <option value="ALL">Semua Instansi</option>
+                        </select>
+                    </div>
+
+                    <div class="md:col-span-2 flex gap-2">
+                        <select id="filter-year" onchange="applyFilters()" class="w-full px-3 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white transition">
+                            <option value="ALL">Semua Tahun</option>
+                        </select>
+                        <button onclick="resetFilters()" title="Reset Filter" class="px-3 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-sm transition shrink-0">
+                            <i class="fa-solid fa-filter-circle-xmark"></i>
+                        </button>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Data Table Section -->
+            <section class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+                <div class="px-5 py-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-slate-50/60">
+                    <div>
+                        <h2 class="text-base font-bold text-slate-900">Daftar Permohonan Penerjemahan</h2>
+                        <p class="text-xs text-slate-500 mt-0.5">Klik tombol <span class="font-semibold text-blue-700">Progres</span> untuk memperbarui tahapan dan mengunggah/mengunduh berkas (.docx/.pdf) pada setiap tahap 1–8.</p>
+                    </div>
+                    <div class="text-xs font-medium text-slate-600 bg-white px-3 py-1.5 rounded-lg border border-slate-200 self-start sm:self-auto">
+                        Menampilkan <span id="showing-count" class="font-bold text-gov-navy">0</span> dari <span id="total-count" class="font-bold text-slate-900">0</span> data
+                    </div>
+                </div>
+
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left border-collapse">
+                        <thead>
+                            <tr class="bg-slate-100/80 border-b border-slate-200 text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                                <th class="py-3.5 px-4 w-12 text-center">No</th>
+                                <th class="py-3.5 px-4 w-32">Tgl Masuk</th>
+                                <th class="py-3.5 px-4 min-w-[260px]">Nama Peraturan</th>
+                                <th class="py-3.5 px-4 min-w-[180px]">Instansi Pemohon</th>
+                                <th class="py-3.5 px-4 min-w-[230px]">Status & Progres Tahapan</th>
+                                <th class="py-3.5 px-4 min-w-[240px]">Dokumen & Surat Resmi (.docx/.pdf)</th>
+                                <th class="py-3.5 px-4 w-36 text-center">Aksi</th>
+                            </tr>
+                        </thead>
+                        <tbody id="table-body" class="divide-y divide-slate-200 text-sm">
+                            <!-- Rendered dynamically via JS -->
+                        </tbody>
+                    </table>
+                </div>
+
+                <!-- Empty State -->
+                <div id="empty-state" class="hidden py-16 px-4 text-center">
+                    <div class="w-16 h-16 rounded-2xl bg-blue-50 text-gov-navy flex items-center justify-center mx-auto mb-3.5 border border-blue-100">
+                        <i class="fa-solid fa-folder-plus text-2xl"></i>
+                    </div>
+                    <h3 id="empty-state-title" class="text-base font-bold text-slate-800">Belum Ada Data Permohonan Penerjemahan</h3>
+                    <p id="empty-state-desc" class="text-xs text-slate-500 mt-1.5 max-w-md mx-auto leading-relaxed">Daftar monitoring saat ini masih bersih. Silakan tambahkan permohonan penerjemahan peraturan baru untuk mulai memantau progres 8 tahapan proses.</p>
+                    <div id="empty-state-actions" class="mt-5 flex flex-wrap items-center justify-center gap-2.5">
+                        <button onclick="openAddModal()" class="px-4 py-2.5 text-xs font-semibold bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-lg shadow-sm transition inline-flex items-center gap-1.5">
+                            <i class="fa-solid fa-plus"></i>
+                            <span>+ Tambah Permohonan Baru</span>
+                        </button>
+                        <button id="btn-empty-reset-filter" onclick="resetFilters()" class="hidden px-4 py-2.5 text-xs font-semibold bg-gov-navy text-white rounded-lg hover:bg-blue-800 transition">
+                            Tampilkan Semua Data
+                        </button>
+                    </div>
+                </div>
+            </section>
+        </div>
+
+        <!-- ================================================================= -->
+        <!-- TAB 2: RENCANA KINERJA HARIAN                                     -->
+        <!-- ================================================================= -->
+        <div id="view-kinerja" class="hidden space-y-6">
+            <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                    <h2 class="text-base font-bold text-slate-900">Rencana Kinerja Harian Penerjemah / Pegawai</h2>
+                    <p class="text-xs text-slate-500 mt-0.5">Catat target kegiatan harian, hubungkan dengan peraturan yang sedang diterjemahkan, unggah berkas (.docx/.pdf), dan cetak laporan PDF.</p>
+                </div>
+                <div class="flex flex-wrap items-center gap-2">
+                    <button onclick="openConfirmClearKinerjaModal()" class="px-3 py-2 text-xs font-medium rounded-lg bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 transition flex items-center gap-1.5" title="Kosongkan seluruh data kinerja harian">
+                        <i class="fa-solid fa-trash-can"></i>
+                        <span>Hapus Semua</span>
+                    </button>
+                    <button onclick="exportKinerjaPDF()" class="px-3.5 py-2 text-xs font-semibold rounded-lg bg-rose-600 hover:bg-rose-700 text-white shadow-sm transition flex items-center gap-1.5">
+                        <i class="fa-solid fa-file-pdf text-sm"></i>
+                        <span>Ekspor Kinerja Harian PDF</span>
+                    </button>
+                    <button onclick="openAddKinerjaModal()" class="px-4 py-2 text-xs font-semibold rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 shadow-sm transition flex items-center gap-1.5">
+                        <i class="fa-solid fa-plus"></i>
+                        <span>Tambah Rencana Kinerja</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Identitas Pegawai & Atasan Langsung -->
+            <section class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
+                <div class="flex items-center justify-between mb-3">
+                    <h3 class="text-xs font-bold uppercase tracking-wider text-gov-navy flex items-center gap-2">
+                        <i class="fa-solid fa-id-card"></i>
+                        <span>Identitas Pegawai & Atasan Langsung (Untuk Kop & Tanda Tangan Laporan PDF)</span>
+                    </h3>
+                    <span class="text-[11px] text-emerald-600 font-medium"><i class="fa-solid fa-check-circle mr-1"></i>Tersimpan otomatis</span>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
+                    <div>
+                        <label class="block text-[11px] font-semibold text-slate-600 mb-1">Nama Pegawai</label>
+                        <input type="text" id="profile-nama" oninput="saveProfile()" placeholder="Nama lengkap & gelar" class="w-full px-3 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-lg focus:bg-white focus:ring-2 focus:ring-blue-500 focus:outline-none">
+                    </div>
+                    <div>
+                        <label class="block text-[11px] font-semibold text-slate-600 mb-1">NIP Pegawai</label>
+                        <input type="text" id="profile-nip" oninput="saveProfile()" placeholder="198501012010011001" class="w-full px-3 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-lg focus:bg-white focus:ring-2 focus:ring-blue-500 focus:outline-none">
+                    </div>
+                    <div>
+                        <label class="block text-[11px] font-semibold text-slate-600 mb-1">Jabatan</label>
+                        <input type="text" id="profile-jabatan" oninput="saveProfile()" placeholder="Penerjemah Ahli Muda" class="w-full px-3 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-lg focus:bg-white focus:ring-2 focus:ring-blue-500 focus:outline-none">
+                    </div>
+                    <div>
+                        <label class="block text-[11px] font-semibold text-slate-600 mb-1">Unit Kerja</label>
+                        <input type="text" id="profile-unit" oninput="saveProfile()" value="Direktorat Jenderal Peraturan Perundang-undangan" class="w-full px-3 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-lg focus:bg-white focus:ring-2 focus:ring-blue-500 focus:outline-none">
+                    </div>
+                    <div>
+                        <label class="block text-[11px] font-semibold text-slate-600 mb-1">Nama Atasan Langsung</label>
+                        <input type="text" id="profile-atasan-nama" oninput="saveProfile()" placeholder="Nama Koordinator / Direktur" class="w-full px-3 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-lg focus:bg-white focus:ring-2 focus:ring-blue-500 focus:outline-none">
+                    </div>
+                    <div>
+                        <label class="block text-[11px] font-semibold text-slate-600 mb-1">NIP Atasan Langsung</label>
+                        <input type="text" id="profile-atasan-nip" oninput="saveProfile()" placeholder="NIP Atasan" class="w-full px-3 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-lg focus:bg-white focus:ring-2 focus:ring-blue-500 focus:outline-none">
+                    </div>
+                </div>
+            </section>
+
+            <!-- KPI Kinerja Harian -->
+            <section class="grid grid-cols-1 sm:grid-cols-4 gap-4">
+                <div class="bg-white rounded-xl p-4 border border-slate-200 shadow-sm flex items-center justify-between">
+                    <div>
+                        <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Total Rencana Kinerja</p>
+                        <p id="kpi-kinerja-total" class="text-2xl font-bold text-slate-900 mt-1">0</p>
+                    </div>
+                    <div class="w-10 h-10 rounded-lg bg-blue-50 text-gov-navy flex items-center justify-center">
+                        <i class="fa-solid fa-list-ul"></i>
+                    </div>
+                </div>
+                <div class="bg-white rounded-xl p-4 border border-slate-200 shadow-sm flex items-center justify-between">
+                    <div>
+                        <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Belum Rapat Pembahasan</p>
+                        <p id="kpi-kinerja-rencana" class="text-2xl font-bold text-slate-600 mt-1">0</p>
+                    </div>
+                    <div class="w-10 h-10 rounded-lg bg-slate-100 text-slate-600 flex items-center justify-center">
+                        <i class="fa-solid fa-clock"></i>
+                    </div>
+                </div>
+                <div class="bg-white rounded-xl p-4 border border-slate-200 shadow-sm flex items-center justify-between">
+                    <div>
+                        <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Dalam Rapat Pembahasan</p>
+                        <p id="kpi-kinerja-proses" class="text-2xl font-bold text-indigo-600 mt-1">0</p>
+                    </div>
+                    <div class="w-10 h-10 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center">
+                        <i class="fa-solid fa-users-rectangle"></i>
+                    </div>
+                </div>
+                <div class="bg-white rounded-xl p-4 border border-slate-200 shadow-sm flex items-center justify-between">
+                    <div>
+                        <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Selesai Pembahasan</p>
+                        <p id="kpi-kinerja-selesai" class="text-2xl font-bold text-emerald-600 mt-1">0</p>
+                    </div>
+                    <div class="w-10 h-10 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center">
+                        <i class="fa-solid fa-circle-check"></i>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Filter Rencana Kinerja Harian -->
+            <section class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
+                <div class="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+                    <div class="sm:col-span-4">
+                        <label class="block text-[11px] font-semibold text-slate-600 mb-1">Cari Uraian Kegiatan / Output</label>
+                        <div class="relative">
+                            <i class="fa-solid fa-magnifying-glass text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 text-xs"></i>
+                            <input type="text" id="kinerja-filter-search" oninput="renderKinerjaTable()" placeholder="Cari kegiatan atau nama peraturan..." class="w-full pl-9 pr-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-lg focus:bg-white focus:ring-2 focus:ring-blue-500 focus:outline-none">
+                        </div>
+                    </div>
+                    <div class="sm:col-span-2">
+                        <label class="block text-[11px] font-semibold text-slate-600 mb-1">Dari Tanggal</label>
+                        <input type="date" id="kinerja-filter-start" onchange="renderKinerjaTable()" class="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-lg focus:bg-white focus:ring-2 focus:ring-blue-500 focus:outline-none">
+                    </div>
+                    <div class="sm:col-span-2">
+                        <label class="block text-[11px] font-semibold text-slate-600 mb-1">Sampai Tanggal</label>
+                        <input type="date" id="kinerja-filter-end" onchange="renderKinerjaTable()" class="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-lg focus:bg-white focus:ring-2 focus:ring-blue-500 focus:outline-none">
+                    </div>
+                    <div class="sm:col-span-3">
+                        <label class="block text-[11px] font-semibold text-slate-600 mb-1">Rapat Pembahasan Keberapa</label>
+                        <select id="kinerja-filter-status" onchange="renderKinerjaTable()" class="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-lg focus:bg-white focus:ring-2 focus:ring-blue-500 focus:outline-none">
+                            <option value="ALL">Semua Rapat Pembahasan</option>
+                            <option value="Belum Rapat Pembahasan">Belum Rapat Pembahasan</option>
+                            <option value="GROUP_RAPAT">Sedang Rapat Pembahasan (Ke-1 s.d. Lanjutan)</option>
+                            <option value="Rapat Pembahasan Ke-1">Rapat Pembahasan Ke-1</option>
+                            <option value="Rapat Pembahasan Ke-2">Rapat Pembahasan Ke-2</option>
+                            <option value="Rapat Pembahasan Ke-3">Rapat Pembahasan Ke-3</option>
+                            <option value="Rapat Pembahasan Ke-4">Rapat Pembahasan Ke-4</option>
+                            <option value="Rapat Pembahasan Ke-5">Rapat Pembahasan Ke-5</option>
+                            <option value="Rapat Pembahasan Ke-6">Rapat Pembahasan Ke-6</option>
+                            <option value="Rapat Pembahasan Lanjutan (> Ke-6)">Rapat Pembahasan Lanjutan (&gt; Ke-6)</option>
+                            <option value="Selesai Pembahasan">Selesai Pembahasan</option>
+                        </select>
+                    </div>
+                    <div class="sm:col-span-1 flex">
+                        <button onclick="resetKinerjaFilters()" title="Reset Filter Kinerja" class="w-full py-2 px-3 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs transition flex items-center justify-center">
+                            <i class="fa-solid fa-filter-circle-xmark"></i>
+                        </button>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Tabel Rencana Kinerja Harian -->
+            <section class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+                <div class="px-5 py-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-slate-50/60">
+                    <div>
+                        <h3 class="text-sm font-bold text-slate-900">Daftar Rencana & Realisasi Kinerja Harian</h3>
+                        <p class="text-xs text-slate-500 mt-0.5">Klik tombol panah maju untuk menaikkan urutan rapat pembahasan atau centang untuk menandai Selesai Pembahasan.</p>
+                    </div>
+                    <div class="text-xs font-medium text-slate-600 bg-white px-3 py-1.5 rounded-lg border border-slate-200">
+                        Menampilkan <span id="kinerja-showing-count" class="font-bold text-gov-navy">0</span> dari <span id="kinerja-total-count" class="font-bold text-slate-900">0</span> kegiatan
+                    </div>
+                </div>
+
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left border-collapse">
+                        <thead>
+                            <tr class="bg-slate-100/80 border-b border-slate-200 text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                                <th class="py-3.5 px-4 w-12 text-center">No</th>
+                                <th class="py-3.5 px-4 w-48">Hari, Tanggal & Waktu</th>
+                                <th class="py-3.5 px-4 min-w-[230px]">Uraian Kegiatan / Rencana Kerja</th>
+                                <th class="py-3.5 px-4 min-w-[150px]">Target Output / Hasil</th>
+                                <th class="py-3.5 px-4 w-44">Rapat Pembahasan Keberapa</th>
+                                <th class="py-3.5 px-4 min-w-[190px]">Dokumen Dukung (.docx/.pdf)</th>
+                                <th class="py-3.5 px-4 min-w-[140px]">Keterangan / Catatan</th>
+                                <th class="py-3.5 px-4 w-36 text-center">Aksi</th>
+                            </tr>
+                        </thead>
+                        <tbody id="kinerja-table-body" class="divide-y divide-slate-200 text-sm">
+                            <!-- Rendered via JS -->
+                        </tbody>
+                    </table>
+                </div>
+
+                <!-- Empty State Kinerja -->
+                <div id="kinerja-empty-state" class="hidden py-14 px-4 text-center">
+                    <div class="w-14 h-14 rounded-2xl bg-blue-50 text-gov-navy flex items-center justify-center mx-auto mb-3 border border-blue-100">
+                        <i class="fa-solid fa-calendar-plus text-2xl"></i>
+                    </div>
+                    <h3 class="text-base font-bold text-slate-800">Belum Ada Rencana Kinerja Harian</h3>
+                    <p class="text-xs text-slate-500 mt-1 max-w-md mx-auto">Mulai catat rencana kerja penerjemahan, penyuntingan, atau rapat pembahasan harian Anda untuk dicetak dalam laporan PDF.</p>
+                    <button onclick="openAddKinerjaModal()" class="mt-4 px-4 py-2 text-xs font-semibold bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-lg shadow-sm transition inline-flex items-center gap-1.5">
+                        <i class="fa-solid fa-plus"></i>
+                        <span>+ Tambah Rencana Kinerja</span>
+                    </button>
+                </div>
+            </section>
+        </div>
+    </main>
+
+    <!-- Footer -->
+    <footer class="bg-white border-t border-slate-200 py-4 mt-8">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500">
+            <p>© 2026 Direktorat Jenderal Peraturan Perundang-undangan — Sistem Monitoring Penerjemahan Resmi</p>
+            <p id="footer-storage-mode" class="flex items-center gap-1.5">
+                <span class="w-2 h-2 rounded-full bg-amber-500 inline-block"></span>
+                <span>Mode Penyimpanan: Menunggu Konfigurasi Supabase</span>
+            </p>
+        </div>
+    </footer>
+
+    <!-- ===================================================================== -->
+    <!-- MODAL 0: KONFIGURASI KONEKSI SUPABASE                                 -->
+    <!-- ===================================================================== -->
+    <div id="modal-supabase-config" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/65 backdrop-blur-xs p-4">
+        <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-lg overflow-hidden">
+            <div class="bg-gov-navy text-white px-6 py-4 flex items-center justify-between">
+                <div class="flex items-center gap-2.5">
+                    <i class="fa-solid fa-database text-amber-400 text-lg"></i>
+                    <h3 class="text-base font-bold">Konfigurasi Database & Storage Supabase</h3>
+                </div>
+                <button onclick="closeModal('modal-supabase-config')" class="text-white/80 hover:text-white p-1.5 rounded-lg hover:bg-white/10 transition">
+                    <i class="fa-solid fa-xmark text-lg"></i>
+                </button>
+            </div>
+            <form onsubmit="saveSupabaseConfig(event)" class="p-6 space-y-4">
+                <div class="p-3 rounded-xl bg-blue-50 border border-blue-200 text-xs text-slate-700 leading-relaxed">
+                    Masukkan <strong>Project URL</strong> dan <strong>Anon Public Key</strong> dari menu <em>Project Settings &gt; API</em> di dasbor Supabase Anda agar seluruh data dan dokumen tersimpan secara online.
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1.5">Supabase Project URL <span class="text-red-500">*</span></label>
+                    <input type="url" id="sb-url-input" required placeholder="https://xxxxxxxxxxxx.supabase.co" class="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none font-mono">
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1.5">Supabase Anon Public Key <span class="text-red-500">*</span></label>
+                    <input type="text" id="sb-key-input" required placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..." class="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none font-mono">
+                </div>
+                <div class="pt-3 border-t border-slate-200 flex items-center justify-between gap-2">
+                    <button type="button" onclick="disconnectSupabase()" class="px-3 py-2 text-xs font-semibold text-red-600 hover:bg-red-50 rounded-lg transition">
+                        Putuskan Koneksi
+                    </button>
+                    <div class="flex items-center gap-2">
+                        <button type="button" onclick="closeModal('modal-supabase-config')" class="px-4 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition">
+                            Batal
+                        </button>
+                        <button type="submit" class="px-5 py-2 text-xs font-semibold text-white bg-gov-navy hover:bg-blue-800 rounded-lg shadow-sm transition flex items-center gap-1.5">
+                            <i class="fa-solid fa-plug-circle-check"></i>
+                            <span>Hubungkan & Muat Data</span>
+                        </button>
+                    </div>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- MODAL 1: TAMBAH / EDIT DATA PERMOHONAN                                -->
+    <!-- ===================================================================== -->
+    <div id="modal-form" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 overflow-y-auto">
+        <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-2xl overflow-hidden my-auto">
+            <div class="bg-gov-navy text-white px-6 py-4 flex items-center justify-between">
+                <div class="flex items-center gap-2.5">
+                    <i class="fa-solid fa-file-circle-plus text-amber-400 text-lg"></i>
+                    <h3 id="modal-form-title" class="text-base font-bold">Tambah Permohonan Penerjemahan Baru</h3>
+                </div>
+                <button onclick="closeModal('modal-form')" class="text-white/80 hover:text-white p-1.5 rounded-lg hover:bg-white/10 transition">
+                    <i class="fa-solid fa-xmark text-lg"></i>
+                </button>
+            </div>
+
+            <form id="request-form" onsubmit="handleFormSubmit(event)" class="p-6 space-y-4 max-h-[84vh] overflow-y-auto">
+                <input type="hidden" id="form-id">
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1.5">Tanggal Permohonan Masuk <span class="text-red-500">*</span></label>
+                        <input type="date" id="form-date" required class="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1.5">Jenis Peraturan <span class="text-red-500">*</span></label>
+                        <select id="form-type" required class="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none">
+                            <option value="Undang-Undang (UU)">Undang-Undang (UU)</option>
+                            <option value="Peraturan Pemerintah Pengganti Undang-Undang (Perppu)">Peraturan Pemerintah Pengganti Undang-Undang (Perppu)</option>
+                            <option value="Peraturan Pemerintah (PP)">Peraturan Pemerintah (PP)</option>
+                            <option value="Peraturan Presiden (Perpres)">Peraturan Presiden (Perpres)</option>
+                            <option value="Peraturan MPR/DPR/DPD">Peraturan MPR/DPR/DPD</option>
+                            <option value="Peraturan Menteri (Permen)">Peraturan Menteri (Permen)</option>
+                            <option value="Peraturan Lembaga/Badan">Peraturan Lembaga / Badan</option>
+                            <option value="Peraturan Daerah">Peraturan Daerah</option>
+                            <option value="Peraturan Bupati/Walikota">Peraturan Bupati/Walikota</option>
+                            <option value="Peraturan DPRD">Peraturan DPRD</option>
+                            <option value="Lainnya">Lainnya</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1.5">Nama / Judul Lengkap Peraturan <span class="text-red-500">*</span></label>
+                    <textarea id="form-title" rows="2" required placeholder="Contoh: Peraturan Pemerintah Nomor 28 Tahun 2024 tentang Peraturan Pelaksanaan Undang-Undang Kesehatan" class="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none"></textarea>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1.5">Instansi Pemohon <span class="text-red-500">*</span></label>
+                        <input type="text" id="form-agency" list="agency-suggestions" required placeholder="Contoh: Kementerian Keuangan" class="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none">
+                        <datalist id="agency-suggestions">
+                            <option value="Kementerian Keuangan">
+                            <option value="Kementerian Hukum">
+                            <option value="Kementerian Investasi/BKPM">
+                            <option value="Otoritas Jasa Keuangan (OJK)">
+                            <option value="Bank Indonesia">
+                            <option value="Kementerian ESDM">
+                            <option value="Kementerian Kesehatan">
+                            <option value="Kementerian Perdagangan">
+                        </datalist>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1.5">Penerjemah / PIC Ditjen PP <span class="text-red-500">*</span></label>
+                        <input type="text" id="form-pic" required placeholder="Nama Penerjemah Ahli / Tim" class="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none">
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1.5">Nomor Surat Permohonan Masuk</label>
+                        <input type="text" id="form-incoming-letter" placeholder="Contoh: S-142/MK.01/2026" class="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1.5">Tahapan Proses Awal</label>
+                        <select id="form-stage" onchange="renderFormInitialFiles()" class="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none">
+                            <option value="1">1. Disposisi Pimpinan ke Penerjemah</option>
+                            <option value="2">2. Proses Penyuntingan</option>
+                            <option value="3">3. Rapat Pembahasan</option>
+                            <option value="4">4. Selesai Pembahasan</option>
+                            <option value="5">5. Proses Surat Paraf Dirjen PP</option>
+                            <option value="6">6. Paraf Pimpinan Eselon II Pemohon</option>
+                            <option value="7">7. Surat Pengajuan Terjemahan Resmi (TTD Dirjen PP)</option>
+                            <option value="8">8. Surat Hasil Terjemahan Resmi dari Dirjen PP</option>
+                        </select>
+                    </div>
+                </div>
+
+                <!-- Upload Berkas Tahap Awal -->
+                <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+                    <div class="flex items-center justify-between">
+                        <label class="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+                            <i class="fa-solid fa-paperclip text-gov-navy"></i>
+                            <span>Lampiran Berkas Tahap Ini (.docx / .pdf, Maks. 2 File)</span>
+                        </label>
+                        <span id="form-files-counter" class="text-[11px] font-semibold px-2 py-0.5 rounded bg-blue-100 text-gov-navy">0/2 File</span>
+                    </div>
+                    <div id="form-initial-files-list" class="space-y-1.5"></div>
+                    <div id="form-initial-upload-wrap">
+                        <label class="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-white hover:bg-blue-50 text-gov-navy border border-blue-300 rounded-lg transition">
+                            <i class="fa-solid fa-cloud-arrow-up"></i>
+                            <span id="form-upload-btn-label">Pilih File (.docx / .pdf)</span>
+                            <input type="file" accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" multiple class="hidden" onchange="handleFormInitialFileUpload(this)">
+                        </label>
+                    </div>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1.5">Catatan Tambahan</label>
+                    <input type="text" id="form-notes" placeholder="Catatan urgensi, bahasa target (Inggris), atau keterangan lainnya..." class="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none">
+                </div>
+
+                <div class="pt-3 border-t border-slate-200 flex items-center justify-end gap-2.5">
+                    <button type="button" onclick="closeModal('modal-form')" class="px-4 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition">
+                        Batal
+                    </button>
+                    <button type="submit" id="btn-submit-request" class="px-5 py-2 text-xs font-semibold text-white bg-gov-navy hover:bg-blue-800 rounded-lg shadow-sm transition flex items-center gap-1.5">
+                        <i class="fa-solid fa-floppy-disk"></i>
+                        <span>Simpan Permohonan</span>
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- MODAL 1B: TAMBAH / EDIT RENCANA KINERJA HARIAN                        -->
+    <!-- ===================================================================== -->
+    <div id="modal-kinerja-form" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 overflow-y-auto">
+        <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-xl overflow-hidden my-auto">
+            <div class="bg-gov-navy text-white px-6 py-4 flex items-center justify-between">
+                <div class="flex items-center gap-2.5">
+                    <i class="fa-solid fa-calendar-check text-amber-400 text-lg"></i>
+                    <h3 id="modal-kinerja-title" class="text-base font-bold">Tambah Rencana Kinerja Harian</h3>
+                </div>
+                <button onclick="closeModal('modal-kinerja-form')" class="text-white/80 hover:text-white p-1.5 rounded-lg hover:bg-white/10 transition">
+                    <i class="fa-solid fa-xmark text-lg"></i>
+                </button>
+            </div>
+
+            <form id="kinerja-form" onsubmit="handleKinerjaSubmit(event)" class="p-6 space-y-4">
+                <input type="hidden" id="kinerja-id">
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1.5">Tanggal Kegiatan <span class="text-red-500">*</span></label>
+                        <input type="date" id="kinerja-date" required class="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1.5">Waktu / Jam (Opsional)</label>
+                        <input type="text" id="kinerja-time" placeholder="Contoh: 08.30 - 12.00 WIB" class="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none">
+                    </div>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1.5">Tautkan dengan Peraturan di Monitoring (Opsional)</label>
+                    <select id="kinerja-linked-reg" onchange="applyLinkedRegulation()" class="w-full px-3.5 py-2 text-sm bg-slate-50 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none">
+                        <option value="">-- Input Manual / Tidak Terkait Peraturan Tertentu --</option>
+                    </select>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1.5">Uraian Kegiatan / Rencana Kerja <span class="text-red-500">*</span></label>
+                    <textarea id="kinerja-activity" rows="3" required placeholder="Contoh: Menerjemahkan draf Peraturan Pemerintah tentang Perizinan Berusaha Pasal 1 s.d. Pasal 25 ke dalam Bahasa Inggris" class="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none"></textarea>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1.5">Target Output / Hasil Kerja <span class="text-red-500">*</span></label>
+                        <input type="text" id="kinerja-output" required placeholder="Contoh: 15 halaman / 25 pasal terjemahan" class="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1.5">Rapat Pembahasan Keberapa <span class="text-red-500">*</span></label>
+                        <select id="kinerja-status" required class="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none">
+                            <option value="Belum Rapat Pembahasan">Belum Rapat Pembahasan</option>
+                            <option value="Rapat Pembahasan Ke-1">Rapat Pembahasan Ke-1</option>
+                            <option value="Rapat Pembahasan Ke-2">Rapat Pembahasan Ke-2</option>
+                            <option value="Rapat Pembahasan Ke-3">Rapat Pembahasan Ke-3</option>
+                            <option value="Rapat Pembahasan Ke-4">Rapat Pembahasan Ke-4</option>
+                            <option value="Rapat Pembahasan Ke-5">Rapat Pembahasan Ke-5</option>
+                            <option value="Rapat Pembahasan Ke-6">Rapat Pembahasan Ke-6</option>
+                            <option value="Rapat Pembahasan Lanjutan (> Ke-6)">Rapat Pembahasan Lanjutan (&gt; Ke-6)</option>
+                            <option value="Selesai Pembahasan">Selesai Pembahasan</option>
+                        </select>
+                    </div>
+                </div>
+
+                <!-- Upload Berkas Kinerja Harian -->
+                <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+                    <div class="flex items-center justify-between">
+                        <label class="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+                            <i class="fa-solid fa-file-arrow-up text-gov-navy"></i>
+                            <span>Dokumen Hasil / Bukti Kinerja (.docx / .pdf, Maks. 2 File)</span>
+                        </label>
+                        <span id="kinerja-files-counter" class="text-[11px] font-semibold px-2 py-0.5 rounded bg-blue-100 text-gov-navy">0/2 File</span>
+                    </div>
+                    <div id="kinerja-modal-files-list" class="space-y-1.5"></div>
+                    <div id="kinerja-modal-upload-wrap">
+                        <label class="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-white hover:bg-blue-50 text-gov-navy border border-blue-300 rounded-lg transition">
+                            <i class="fa-solid fa-cloud-arrow-up"></i>
+                            <span>Unggah Berkas (.docx / .pdf)</span>
+                            <input type="file" accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" multiple class="hidden" onchange="handleKinerjaFileUpload(this)">
+                        </label>
+                    </div>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1.5">Keterangan / Catatan</label>
+                    <input type="text" id="kinerja-notes" placeholder="Catatan kendala, tindak lanjut, atau nomor dokumen terkait..." class="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none">
+                </div>
+
+                <div class="pt-3 border-t border-slate-200 flex items-center justify-end gap-2.5">
+                    <button type="button" onclick="closeModal('modal-kinerja-form')" class="px-4 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition">
+                        Batal
+                    </button>
+                    <button type="submit" id="btn-submit-kinerja" class="px-5 py-2 text-xs font-semibold text-white bg-gov-navy hover:bg-blue-800 rounded-lg shadow-sm transition flex items-center gap-1.5">
+                        <i class="fa-solid fa-floppy-disk"></i>
+                        <span>Simpan Rencana Kinerja</span>
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- MODAL 2: DETAIL TIMELINE & UPDATE PROGRES / UPLOAD FILE PER TAHAP     -->
+    <!-- ===================================================================== -->
+    <div id="modal-detail" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/65 backdrop-blur-xs p-3 sm:p-5 overflow-y-auto">
+        <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-6xl overflow-hidden my-auto">
+            <div class="bg-gov-navy text-white px-6 py-4 flex items-start justify-between gap-4">
+                <div>
+                    <div class="flex flex-wrap items-center gap-2 mb-1">
+                        <span id="detail-badge-type" class="text-[11px] font-semibold px-2.5 py-0.5 rounded bg-white/15 text-blue-100">Jenis Peraturan</span>
+                        <span id="detail-badge-date" class="text-[11px] text-blue-200"><i class="fa-regular fa-calendar mr-1"></i>Tanggal Masuk</span>
+                    </div>
+                    <h3 id="detail-title" class="text-base sm:text-lg font-bold leading-snug">Judul Peraturan</h3>
+                    <p id="detail-agency-pic" class="text-xs text-blue-200 mt-1">Instansi Pemohon • PIC Penerjemah</p>
+                </div>
+                <button onclick="closeModal('modal-detail')" class="text-white/80 hover:text-white p-1.5 rounded-lg hover:bg-white/10 transition shrink-0">
+                    <i class="fa-solid fa-xmark text-xl"></i>
+                </button>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-12 max-h-[84vh] overflow-y-auto">
+                <!-- Left Column: Visual 8-Stage Stepper -->
+                <div class="lg:col-span-5 p-6 border-b lg:border-b-0 lg:border-r border-slate-200 bg-slate-50/70">
+                    <div class="flex items-center justify-between mb-4">
+                        <h4 class="text-sm font-bold text-slate-900 flex items-center gap-2">
+                            <i class="fa-solid fa-list-check text-gov-navy"></i>
+                            <span>Lini Masa 8 Tahapan Proses</span>
+                        </h4>
+                        <span id="detail-progress-pill" class="text-xs font-bold px-2.5 py-1 rounded-full bg-blue-100 text-blue-800">0%</span>
+                    </div>
+
+                    <div class="w-full bg-slate-200 rounded-full h-2 mb-6 overflow-hidden">
+                        <div id="detail-progress-bar" class="bg-gov-navy h-2 rounded-full transition-all duration-300" style="width: 0%"></div>
+                    </div>
+
+                    <div id="detail-stepper" class="space-y-0"></div>
+                </div>
+
+                <!-- Right Column: Update Status, All-Stages File Uploads & Official Documents Form -->
+                <div class="lg:col-span-7 p-6 space-y-5 bg-white">
+                    <div>
+                        <h4 class="text-sm font-bold text-slate-900 flex items-center gap-2">
+                            <i class="fa-solid fa-pen-to-square text-amber-600"></i>
+                            <span>Pembaruan Tahapan, Unggah Berkas (.docx/.pdf) & Surat Resmi</span>
+                        </h4>
+                        <p class="text-xs text-slate-500 mt-0.5">Unggah maksimal 2 file (.docx / .pdf) pada setiap tahapan proses serta catat nomor surat resmi.</p>
+                    </div>
+
+                    <form id="update-stage-form" onsubmit="handleStageUpdate(event)" class="space-y-4">
+                        <input type="hidden" id="update-id">
+
+                        <div class="p-3.5 rounded-xl bg-blue-50/70 border border-blue-200 space-y-3">
+                            <div>
+                                <label class="block text-xs font-bold text-gov-navy mb-1">Status Tahapan Saat Ini</label>
+                                <select id="update-stage-select" onchange="highlightRelevantDocBox()" class="w-full px-3 py-2 text-sm font-medium bg-white border border-blue-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none">
+                                    <option value="1">Tahap 1: Disposisi Pimpinan ke Penerjemah</option>
+                                    <option value="2">Tahap 2: Proses Penyuntingan</option>
+                                    <option value="3">Tahap 3: Rapat Pembahasan</option>
+                                    <option value="4">Tahap 4: Selesai Pembahasan</option>
+                                    <option value="5">Tahap 5: Proses Surat Paraf Dirjen PP</option>
+                                    <option value="6">Tahap 6: Paraf Pimpinan Eselon II Pemohon</option>
+                                    <option value="7">Tahap 7: Surat Pengajuan Terjemahan Resmi (TTD Dirjen PP)</option>
+                                    <option value="8">Tahap 8: Surat Hasil Terjemahan Resmi dari Dirjen PP (Selesai)</option>
+                                </select>
+                            </div>
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                <div>
+                                    <label class="block text-xs font-semibold text-slate-700 mb-1">Tanggal Update Tahap Ini</label>
+                                    <input type="date" id="update-stage-date" required class="w-full px-3 py-1.5 text-xs bg-white border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none">
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-semibold text-slate-700 mb-1">Keterangan / Catatan Progres</label>
+                                    <input type="text" id="update-stage-note" placeholder="Misal: Telah didisposisi ke Tim I" class="w-full px-3 py-1.5 text-xs bg-white border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none">
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Upload Berkas untuk Setiap Tahap 1 s.d. 8 -->
+                        <div class="p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 space-y-2.5">
+                            <div class="flex items-center justify-between">
+                                <span class="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                                    <i class="fa-solid fa-folder-open text-gov-navy"></i>
+                                    <span>Arsip Berkas Setiap Tahap (.docx / .pdf — Maks. 2 File per Tahap)</span>
+                                </span>
+                                <span id="detail-total-files-badge" class="text-[11px] font-semibold px-2 py-0.5 rounded bg-blue-100 text-gov-navy">0 File</span>
+                            </div>
+                            <div id="detail-all-stages-files" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5"></div>
+                        </div>
+
+                        <!-- Document 1: Tahap 6 -->
+                        <div id="doc-box-6" class="p-3.5 rounded-xl border border-slate-200 bg-slate-50/50 space-y-2.5 transition">
+                            <div class="flex items-center justify-between">
+                                <span class="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                                    <span class="w-5 h-5 rounded-full bg-orange-100 text-orange-700 text-[10px] font-bold flex items-center justify-center">6</span>
+                                    Nomor / Keterangan Surat Hasil Paraf (Eselon II Pemohon)
+                                </span>
+                                <span id="badge-doc-6" class="text-[10px] font-semibold px-2 py-0.5 rounded bg-slate-200 text-slate-600">Belum Ada</span>
+                            </div>
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                <div>
+                                    <label class="block text-[11px] font-medium text-slate-600 mb-1">Nomor / Keterangan Surat Hasil Paraf</label>
+                                    <input type="text" id="doc6-number" placeholder="Contoh: ND-45/PP.04/2026 (Terparaf)" class="w-full px-3 py-1.5 text-xs bg-white border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none">
+                                </div>
+                                <div>
+                                    <label class="block text-[11px] font-medium text-slate-600 mb-1">Tautan Eksternal / Catatan Arsip</label>
+                                    <input type="text" id="doc6-file" placeholder="Tautan e-Office / catatan..." class="w-full px-3 py-1.5 text-xs bg-white border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none">
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Document 2: Tahap 7 -->
+                        <div id="doc-box-7" class="p-3.5 rounded-xl border border-slate-200 bg-slate-50/50 space-y-2.5 transition">
+                            <div class="flex items-center justify-between">
+                                <span class="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                                    <span class="w-5 h-5 rounded-full bg-blue-100 text-blue-700 text-[10px] font-bold flex items-center justify-center">7</span>
+                                    Nomor Surat Pengajuan Terjemahan Resmi (TTD Dirjen PP)
+                                </span>
+                                <span id="badge-doc-7" class="text-[10px] font-semibold px-2 py-0.5 rounded bg-slate-200 text-slate-600">Belum Ada</span>
+                            </div>
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                <div>
+                                    <label class="block text-[11px] font-medium text-slate-600 mb-1">Nomor Surat Pengajuan (TTD Dirjen PP)</label>
+                                    <input type="text" id="doc7-number" placeholder="Contoh: PPE.PP.04.02-118" class="w-full px-3 py-1.5 text-xs bg-white border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none">
+                                </div>
+                                <div>
+                                    <label class="block text-[11px] font-medium text-slate-600 mb-1">Tautan Eksternal / Catatan Arsip</label>
+                                    <input type="text" id="doc7-file" placeholder="Tautan e-Office / catatan..." class="w-full px-3 py-1.5 text-xs bg-white border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none">
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Document 3: Tahap 8 -->
+                        <div id="doc-box-8" class="p-3.5 rounded-xl border border-slate-200 bg-slate-50/50 space-y-2.5 transition">
+                            <div class="flex items-center justify-between">
+                                <span class="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                                    <span class="w-5 h-5 rounded-full bg-emerald-100 text-emerald-700 text-[10px] font-bold flex items-center justify-center">8</span>
+                                    Nomor Surat Hasil Terjemahan Resmi dari Dirjen PP
+                                </span>
+                                <span id="badge-doc-8" class="text-[10px] font-semibold px-2 py-0.5 rounded bg-slate-200 text-slate-600">Belum Ada</span>
+                            </div>
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                <div>
+                                    <label class="block text-[11px] font-medium text-slate-600 mb-1">Nomor Surat Hasil Terjemahan Resmi</label>
+                                    <input type="text" id="doc8-number" placeholder="Contoh: PPE.PP.04.02-145" class="w-full px-3 py-1.5 text-xs bg-white border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none">
+                                </div>
+                                <div>
+                                    <label class="block text-[11px] font-medium text-slate-600 mb-1">Tautan Eksternal / Catatan Arsip</label>
+                                    <input type="text" id="doc8-file" placeholder="Tautan e-Office / catatan..." class="w-full px-3 py-1.5 text-xs bg-white border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none">
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="pt-3 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                            <button type="button" id="btn-next-stage" onclick="advanceOneStage()" class="px-3.5 py-2 text-xs font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition flex items-center gap-1.5">
+                                <i class="fa-solid fa-forward-step"></i>
+                                <span>Lanjut ke Tahap Berikutnya</span>
+                            </button>
+                            <div class="flex items-center gap-2 ml-auto">
+                                <button type="button" onclick="closeModal('modal-detail')" class="px-4 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition">
+                                    Tutup
+                                </button>
+                                <button type="submit" id="btn-save-stage" class="px-5 py-2 text-xs font-semibold text-white bg-gov-navy hover:bg-blue-800 rounded-lg shadow-sm transition flex items-center gap-1.5">
+                                    <i class="fa-solid fa-check"></i>
+                                    <span>Simpan Pembaruan</span>
+                                </button>
+                            </div>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- MODAL 3: KONFIRMASI HAPUS / RESET                                     -->
+    <!-- ===================================================================== -->
+    <div id="modal-confirm" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
+        <div class="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-md p-6">
+            <div class="flex items-start gap-3.5">
+                <div id="confirm-icon-wrap" class="w-10 h-10 rounded-full bg-red-100 text-red-600 flex items-center justify-center shrink-0">
+                    <i id="confirm-icon" class="fa-solid fa-triangle-exclamation text-lg"></i>
+                </div>
+                <div>
+                    <h3 id="confirm-title" class="text-base font-bold text-slate-900">Konfirmasi Tindakan</h3>
+                    <p id="confirm-message" class="text-xs text-slate-600 mt-1.5 leading-relaxed">Apakah Anda yakin ingin melanjutkan?</p>
+                </div>
+            </div>
+            <div class="mt-6 flex items-center justify-end gap-2.5">
+                <button onclick="closeModal('modal-confirm')" class="px-4 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition">
+                    Batal
+                </button>
+                <button id="confirm-action-btn" class="px-4 py-2 text-xs font-semibold text-white bg-red-600 hover:bg-red-700 rounded-lg shadow-sm transition">
+                    Ya, Lanjutkan
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- MODAL 4: PRATINJAU BERKAS (.PDF / .DOCX)                              -->
+    <!-- ===================================================================== -->
+    <div id="modal-preview" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/75 backdrop-blur-xs p-3 sm:p-6">
+        <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-4xl overflow-hidden flex flex-col max-h-[90vh]">
+            <div class="bg-gov-navy text-white px-5 py-3.5 flex items-center justify-between gap-3">
+                <div class="flex items-center gap-2.5 min-w-0">
+                    <i id="preview-file-icon" class="fa-solid fa-file-pdf text-amber-400 text-lg shrink-0"></i>
+                    <div class="min-w-0">
+                        <h3 id="preview-file-name" class="text-sm font-bold truncate">Pratinjau Dokumen</h3>
+                        <p id="preview-file-meta" class="text-[11px] text-blue-200">Ukuran berkas</p>
+                    </div>
+                </div>
+                <div class="flex items-center gap-2 shrink-0">
+                    <button id="preview-download-btn" class="px-3 py-1.5 text-xs font-semibold bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-lg transition flex items-center gap-1.5">
+                        <i class="fa-solid fa-download"></i>
+                        <span>Unduh Berkas</span>
+                    </button>
+                    <button onclick="closePreviewModal()" class="text-white/80 hover:text-white p-1.5 rounded-lg hover:bg-white/10 transition">
+                        <i class="fa-solid fa-xmark text-lg"></i>
+                    </button>
+                </div>
+            </div>
+            <div id="preview-body" class="flex-1 bg-slate-100 overflow-auto flex items-center justify-center min-h-[420px]"></div>
+        </div>
+    </div>
+
+    <script>
+        // =========================================================================
+        // 0. KONFIGURASI SUPABASE (BISA DIISI LANGSUNG DI SINI ATAU LEWAT UI)
+        // =========================================================================
+        const DEFAULT_SUPABASE_URL = ""; // Contoh: "https://xyzcompany.supabase.co"
+        const DEFAULT_SUPABASE_KEY = ""; // Contoh: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+        const SUPABASE_BUCKET = "dokumen-ditjenpp";
+        const SB_CONFIG_KEY = "ditjenpp_supabase_cfg_v1";
+
+        let supabaseClient = null;
+        let isCloudConnected = false;
+
+        function getSupabaseCredentials() {
+            if (DEFAULT_SUPABASE_URL && DEFAULT_SUPABASE_KEY) {
+                return { url: DEFAULT_SUPABASE_URL.trim(), key: DEFAULT_SUPABASE_KEY.trim() };
+            }
+            try {
+                const raw = localStorage.getItem(SB_CONFIG_KEY);
+                if (raw) {
+                    const parsed = JSON.parse(raw);
+                    if (parsed.url && parsed.key) return parsed;
+                }
+            } catch (e) {}
+            return null;
+        }
+
+        function initSupabaseClient() {
+            const creds = getSupabaseCredentials();
+            const statusDot = document.getElementById("db-status-dot");
+            const statusText = document.getElementById("db-status-text");
+            const footerMode = document.getElementById("footer-storage-mode");
+
+            if (creds && window.supabase && window.supabase.createClient) {
+                try {
+                    supabaseClient = window.supabase.createClient(creds.url, creds.key);
+                    isCloudConnected = true;
+                    statusDot.className = "w-2 h-2 rounded-full bg-emerald-400";
+                    statusText.textContent = "Supabase Terhubung";
+                    footerMode.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-500 inline-block"></span><span>Cloud Database & Storage Supabase Aktif</span>`;
+                    return true;
+                } catch (e) {
+                    console.error("Gagal inisialisasi Supabase:", e);
+                }
+            }
+
+            supabaseClient = null;
+            isCloudConnected = false;
+            statusDot.className = "w-2 h-2 rounded-full bg-amber-400";
+            statusText.textContent = "Hubungkan Supabase";
+            footerMode.innerHTML = `<span class="w-2 h-2 rounded-full bg-amber-500 inline-block"></span><span>Mode Offline Lokal (Klik "Hubungkan Supabase" di atas)</span>`;
+            return false;
+        }
+
+        function openSupabaseConfigModal() {
+            const creds = getSupabaseCredentials();
+            document.getElementById("sb-url-input").value = creds?.url || "";
+            document.getElementById("sb-key-input").value = creds?.key || "";
+            openModal("modal-supabase-config");
+        }
+
+        async function saveSupabaseConfig(event) {
+            event.preventDefault();
+            const url = document.getElementById("sb-url-input").value.trim();
+            const key = document.getElementById("sb-key-input").value.trim();
+            localStorage.setItem(SB_CONFIG_KEY, JSON.stringify({ url, key }));
+            initSupabaseClient();
+            closeModal("modal-supabase-config");
+            await syncFromCloud(true);
+        }
+
+        function disconnectSupabase() {
+            localStorage.removeItem(SB_CONFIG_KEY);
+            initSupabaseClient();
+            closeModal("modal-supabase-config");
+            showToast("Koneksi Supabase diputuskan. Beralih ke cache lokal.", "info");
+        }
+
+        // =========================================================================
+        // 1. DEFINISI 8 TAHAPAN PROSES RESMI DITJEN PP
+        // =========================================================================
+        const STAGES = [
+            { id: 1, name: "Disposisi Pimpinan ke Penerjemah", shortName: "Disposisi Pimpinan ke Penerjemah", badgeClass: "bg-slate-100 text-slate-800 border-slate-300", barColor: "bg-slate-600", icon: "fa-share-from-square" },
+            { id: 2, name: "Proses Penyuntingan", shortName: "Proses Penyuntingan", badgeClass: "bg-sky-100 text-sky-800 border-sky-300", barColor: "bg-sky-600", icon: "fa-pen-nib" },
+            { id: 3, name: "Rapat Pembahasan", shortName: "Rapat Pembahasan", badgeClass: "bg-indigo-100 text-indigo-800 border-indigo-300", barColor: "bg-indigo-600", icon: "fa-users-rectangle" },
+            { id: 4, name: "Selesai Pembahasan", shortName: "Selesai Pembahasan", badgeClass: "bg-violet-100 text-violet-800 border-violet-300", barColor: "bg-violet-600", icon: "fa-clipboard-check" },
+            { id: 5, name: "Proses Surat Paraf Dirjen PP", shortName: "Proses Surat Paraf Dirjen PP", badgeClass: "bg-amber-100 text-amber-800 border-amber-300", barColor: "bg-amber-500", icon: "fa-file-pen" },
+            { id: 6, name: "Paraf Pimpinan Eselon II Pemohon", shortName: "Paraf Pimpinan Eselon II Pemohon", badgeClass: "bg-orange-100 text-orange-800 border-orange-300", barColor: "bg-orange-500", icon: "fa-stamp" },
+            { id: 7, name: "Surat Pengajuan Terjemahan Resmi yang ditandatangani Dirjen PP", shortName: "Surat Pengajuan Terjemahan Resmi (TTD Dirjen PP)", badgeClass: "bg-blue-100 text-blue-800 border-blue-300", barColor: "bg-blue-600", icon: "fa-file-signature" },
+            { id: 8, name: "Surat Hasil Terjemahan Resmi dari Dirjen PP", shortName: "Surat Hasil Terjemahan Resmi Dirjen PP (Selesai)", badgeClass: "bg-emerald-100 text-emerald-800 border-emerald-300", barColor: "bg-emerald-600", icon: "fa-circle-check" }
+        ];
+
+        const STORAGE_KEY = "ditjenpp_monitoring_v3";
+        const STORAGE_KEY_KINERJA = "ditjenpp_kinerja_v2";
+        const STORAGE_KEY_PROFILE = "ditjenpp_profile_v1";
+
+        // =========================================================================
+        // 2. CLOUD STORAGE SUPABASE & FILE HANDLER (.DOCX & .PDF)
+        // =========================================================================
+        async function uploadFileToCloud(file) {
+            const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
+            const fileId = `FILE-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+            const storagePath = `uploads/${fileId}_${safeName}`;
+
+            if (!isCloudConnected || !supabaseClient) {
+                throw new Error("Supabase belum terhubung. Klik 'Hubungkan Supabase' di pojok kanan atas terlebih dahulu.");
+            }
+
+            const { error: uploadError } = await supabaseClient
+                .storage
+                .from(SUPABASE_BUCKET)
+                .upload(storagePath, file, { cacheControl: "3600", upsert: false });
+
+            if (uploadError) throw uploadError;
+
+            const { data: pubData } = supabaseClient
+                .storage
+                .from(SUPABASE_BUCKET)
+                .getPublicUrl(storagePath);
+
+            return {
+                id: fileId,
+                name: file.name,
+                size: file.size,
+                storagePath: storagePath,
+                publicUrl: pubData?.publicUrl || ""
+            };
+        }
+
+        async function deleteFileFromCloud(fileMeta) {
+            if (!isCloudConnected || !supabaseClient || !fileMeta?.storagePath) return;
+            try {
+                await supabaseClient.storage.from(SUPABASE_BUCKET).remove([fileMeta.storagePath]);
+            } catch (e) {
+                console.warn("Gagal menghapus file dari Supabase Storage:", e);
+            }
+        }
+
+        function isValidWordOrPdf(file) {
+            if (!file) return false;
+            const name = file.name.toLowerCase();
+            return name.endsWith(".pdf") || name.endsWith(".doc") || name.endsWith(".docx");
+        }
+
+        function formatFileSize(bytes) {
+            if (!bytes || bytes <= 0) return "0 KB";
+            if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+            return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+        }
+
+        function getFileBadgeHtml(fileMeta, deleteCallbackStr) {
+            const isPdf = fileMeta.name.toLowerCase().endsWith(".pdf");
+            const iconClass = isPdf ? "fa-file-pdf text-rose-600" : "fa-file-word text-blue-600";
+            const encodedUrl = encodeURIComponent(fileMeta.publicUrl || "");
+            const encodedName = encodeURIComponent(fileMeta.name || "");
+            return `
+                <div class="flex items-center justify-between gap-1.5 bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-[11px]">
+                    <div class="flex items-center gap-1.5 min-w-0">
+                        <i class="fa-solid ${iconClass} shrink-0"></i>
+                        <span class="font-medium text-slate-800 truncate" title="${escapeHTML(fileMeta.name)}">${escapeHTML(fileMeta.name)}</span>
+                        <span class="text-[10px] text-slate-400 shrink-0">(${formatFileSize(fileMeta.size)})</span>
+                    </div>
+                    <div class="flex items-center gap-1 shrink-0">
+                        <button type="button" onclick="previewCloudFile('${encodedUrl}', '${encodedName}', ${fileMeta.size || 0})" class="p-1 rounded hover:bg-blue-50 text-gov-navy" title="Pratinjau Dokumen">
+                            <i class="fa-solid fa-eye"></i>
+                        </button>
+                        <a href="${escapeHTML(fileMeta.publicUrl || "#")}" target="_blank" download="${escapeHTML(fileMeta.name)}" class="p-1 rounded hover:bg-emerald-50 text-emerald-700" title="Unduh Dokumen">
+                            <i class="fa-solid fa-download"></i>
+                        </a>
+                        ${deleteCallbackStr ? `<button type="button" onclick="${deleteCallbackStr}" class="p-1 rounded hover:bg-red-50 text-red-600" title="Hapus Dokumen"><i class="fa-solid fa-xmark"></i></button>` : ""}
+                    </div>
+                </div>
+            `;
+        }
+
+        function previewCloudFile(encodedUrl, encodedName, size) {
+            const url = decodeURIComponent(encodedUrl);
+            const name = decodeURIComponent(encodedName);
+            if (!url) {
+                showToast("Tautan berkas cloud tidak tersedia.", "error");
+                return;
+            }
+
+            const isPdf = name.toLowerCase().endsWith(".pdf");
+            document.getElementById("preview-file-name").textContent = name;
+            document.getElementById("preview-file-meta").textContent = `${isPdf ? "Dokumen PDF" : "Dokumen Microsoft Word"} • ${formatFileSize(size)}`;
+            document.getElementById("preview-file-icon").className = isPdf
+                ? "fa-solid fa-file-pdf text-rose-400 text-lg shrink-0"
+                : "fa-solid fa-file-word text-sky-300 text-lg shrink-0";
+
+            const dlBtn = document.getElementById("preview-download-btn");
+            dlBtn.onclick = () => window.open(url, "_blank");
+
+            const bodyEl = document.getElementById("preview-body");
+            if (isPdf) {
+                bodyEl.innerHTML = `<iframe src="${escapeHTML(url)}" class="w-full h-[72vh] border-0" title="${escapeHTML(name)}"></iframe>`;
+            } else {
+                const viewerUrl = `https://view.officeapps.live.com/op/embed.aspx?src=${encodeURIComponent(url)}`;
+                bodyEl.innerHTML = `<iframe src="${viewerUrl}" class="w-full h-[72vh] border-0" title="${escapeHTML(name)}"></iframe>`;
+            }
+
+            openModal("modal-preview");
+        }
+
+        function closePreviewModal() {
+            document.getElementById("preview-body").innerHTML = "";
+            closeModal("modal-preview");
+        }
+
+        // =========================================================================
+        // 3. STATE MANAGEMENT & SINKRONISASI DATABASE SUPABASE
+        // =========================================================================
+        let requests = [];
+        let kinerjaList = [];
+        let activeDetailId = null;
+        let tempFormFiles = [];
+        let tempKinerjaFiles = [];
+
+        function mapRowToRequest(row) {
+            return {
+                id: row.id,
+                dateReceived: row.date_received,
+                regulationType: row.regulation_type,
+                regulationTitle: row.regulation_title,
+                agency: row.agency,
+                incomingLetter: row.incoming_letter || "",
+                pic: row.pic,
+                currentStage: row.current_stage || 1,
+                notes: row.notes || "",
+                history: row.history || {},
+                stageFiles: row.stage_files || {},
+                docs: row.docs || {
+                    stage6Paraf: { number: "", file: "" },
+                    stage7Pengajuan: { number: "", file: "" },
+                    stage8HasilResmi: { number: "", file: "" }
+                }
+            };
+        }
+
+        function mapRequestToRow(item) {
+            return {
+                id: item.id,
+                date_received: item.dateReceived,
+                regulation_type: item.regulationType,
+                regulation_title: item.regulationTitle,
+                agency: item.agency,
+                incoming_letter: item.incomingLetter || "",
+                pic: item.pic,
+                current_stage: item.currentStage,
+                notes: item.notes || "",
+                history: item.history || {},
+                stage_files: item.stageFiles || {},
+                docs: item.docs || {},
+                updated_at: new Date().toISOString()
+            };
+        }
+
+        function mapRowToKinerja(row) {
+            return {
+                id: row.id,
+                date: row.date,
+                time: row.time || "",
+                linkedRegId: row.linked_reg_id || "",
+                linkedRegTitle: row.linked_reg_title || "",
+                activity: row.activity,
+                output: row.output,
+                status: row.status,
+                notes: row.notes || "",
+                files: Array.isArray(row.files) ? row.files : []
+            };
+        }
+
+        function mapKinerjaToRow(item) {
+            return {
+                id: item.id,
+                date: item.date,
+                time: item.time || "",
+                linked_reg_id: item.linkedRegId || "",
+                linked_reg_title: item.linkedRegTitle || "",
+                activity: item.activity,
+                output: item.output,
+                status: item.status,
+                notes: item.notes || "",
+                files: item.files || [],
+                updated_at: new Date().toISOString()
+            };
+        }
+
+        async function syncFromCloud(showNotify = false) {
+            loadLocalCache();
+            refreshAll();
+            refreshKinerjaAll();
+
+            if (!isCloudConnected || !supabaseClient) {
+                if (showNotify) showToast("Supabase belum dikonfigurasi. Klik 'Hubungkan Supabase'.", "error");
+                return;
+            }
+
+            const syncIcon = document.getElementById("sync-icon");
+            if (syncIcon) syncIcon.classList.add("fa-spin");
+
+            try {
+                const [reqRes, kinRes] = await Promise.all([
+                    supabaseClient.from("permohonan_penerjemahan").select("*").order("created_at", { ascending: false }),
+                    supabaseClient.from("rencana_kinerja").select("*").order("date", { ascending: false })
+                ]);
+
+                if (reqRes.error) throw reqRes.error;
+                if (kinRes.error) throw kinRes.error;
+
+                requests = (reqRes.data || []).map(mapRowToRequest);
+                kinerjaList = (kinRes.data || []).map(mapRowToKinerja);
+
+                saveLocalCache();
+                refreshAll();
+                refreshKinerjaAll();
+
+                if (showNotify) showToast("Data berhasil disinkronkan dari Supabase.", "success");
+            } catch (err) {
+                console.error("Gagal sinkronisasi dari Supabase:", err);
+                showToast(`Gagal memuat dari Supabase: ${err.message}`, "error");
+            } finally {
+                if (syncIcon) syncIcon.classList.remove("fa-spin");
+            }
+        }
+
+        async function upsertRequestToCloud(item) {
+            saveLocalCache();
+            if (!isCloudConnected || !supabaseClient) return;
+            const { error } = await supabaseClient
+                .from("permohonan_penerjemahan")
+                .upsert(mapRequestToRow(item), { onConflict: "id" });
+            if (error) throw error;
+        }
+
+        async function deleteRequestFromCloud(id) {
+            saveLocalCache();
+            if (!isCloudConnected || !supabaseClient) return;
+            const { error } = await supabaseClient
+                .from("permohonan_penerjemahan")
+                .delete()
+                .eq("id", id);
+            if (error) throw error;
+        }
+
+        async function upsertKinerjaToCloud(item) {
+            saveLocalCache();
+            if (!isCloudConnected || !supabaseClient) return;
+            const { error } = await supabaseClient
+                .from("rencana_kinerja")
+                .upsert(mapKinerjaToRow(item), { onConflict: "id" });
+            if (error) throw error;
+        }
+
+        async function deleteKinerjaFromCloud(id) {
+            saveLocalCache();
+            if (!isCloudConnected || !supabaseClient) return;
+            const { error } = await supabaseClient
+                .from("rencana_kinerja")
+                .delete()
+                .eq("id", id);
+            if (error) throw error;
+        }
+
+        function loadLocalCache() {
+            try {
+                const raw = localStorage.getItem(STORAGE_KEY);
+                requests = raw ? JSON.parse(raw) : [];
+                if (!Array.isArray(requests)) requests = [];
+            } catch (e) { requests = []; }
+
+            try {
+                const rawK = localStorage.getItem(STORAGE_KEY_KINERJA);
+                kinerjaList = rawK ? JSON.parse(rawK) : [];
+                if (!Array.isArray(kinerjaList)) kinerjaList = [];
+            } catch (e) { kinerjaList = []; }
+
+            loadProfile();
+        }
+
+        function saveLocalCache() {
+            try {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(requests));
+                localStorage.setItem(STORAGE_KEY_KINERJA, JSON.stringify(kinerjaList));
+            } catch (e) {}
+        }
+
+        function loadProfile() {
+            try {
+                const raw = localStorage.getItem(STORAGE_KEY_PROFILE);
+                if (raw) {
+                    const p = JSON.parse(raw);
+                    if (document.getElementById("profile-nama")) document.getElementById("profile-nama").value = p.nama || "";
+                    if (document.getElementById("profile-nip")) document.getElementById("profile-nip").value = p.nip || "";
+                    if (document.getElementById("profile-jabatan")) document.getElementById("profile-jabatan").value = p.jabatan || "";
+                    if (document.getElementById("profile-unit")) document.getElementById("profile-unit").value = p.unit || "Direktorat Jenderal Peraturan Perundang-undangan";
+                    if (document.getElementById("profile-atasan-nama")) document.getElementById("profile-atasan-nama").value = p.atasanNama || "";
+                    if (document.getElementById("profile-atasan-nip")) document.getElementById("profile-atasan-nip").value = p.atasanNip || "";
+                }
+            } catch (e) {}
+        }
+
+        function saveProfile() {
+            const profile = {
+                nama: (document.getElementById("profile-nama")?.value || "").trim(),
+                nip: (document.getElementById("profile-nip")?.value || "").trim(),
+                jabatan: (document.getElementById("profile-jabatan")?.value || "").trim(),
+                unit: (document.getElementById("profile-unit")?.value || "").trim(),
+                atasanNama: (document.getElementById("profile-atasan-nama")?.value || "").trim(),
+                atasanNip: (document.getElementById("profile-atasan-nip")?.value || "").trim()
+            };
+            try { localStorage.setItem(STORAGE_KEY_PROFILE, JSON.stringify(profile)); } catch (e) {}
+        }
+
+        function switchMainTab(tabName) {
+            const viewMon = document.getElementById("view-monitoring");
+            const viewKin = document.getElementById("view-kinerja");
+            const btnMon = document.getElementById("tab-btn-monitoring");
+            const btnKin = document.getElementById("tab-btn-kinerja");
+            const badgeMon = document.getElementById("tab-badge-monitoring");
+            const badgeKin = document.getElementById("tab-badge-kinerja");
+
+            if (tabName === "monitoring") {
+                viewMon.classList.remove("hidden");
+                viewKin.classList.add("hidden");
+                btnMon.className = "px-4 py-2.5 text-xs sm:text-sm font-semibold rounded-t-lg bg-slate-50 text-gov-navy border-b-2 border-amber-500 flex items-center gap-2 transition shrink-0";
+                badgeMon.className = "px-2 py-0.5 text-[11px] font-bold rounded-full bg-blue-100 text-gov-navy";
+                btnKin.className = "px-4 py-2.5 text-xs sm:text-sm font-medium rounded-t-lg text-blue-100 hover:text-white hover:bg-white/10 flex items-center gap-2 transition shrink-0";
+                badgeKin.className = "px-2 py-0.5 text-[11px] font-bold rounded-full bg-white/15 text-white";
+            } else {
+                viewMon.classList.add("hidden");
+                viewKin.classList.remove("hidden");
+                btnKin.className = "px-4 py-2.5 text-xs sm:text-sm font-semibold rounded-t-lg bg-slate-50 text-gov-navy border-b-2 border-amber-500 flex items-center gap-2 transition shrink-0";
+                badgeKin.className = "px-2 py-0.5 text-[11px] font-bold rounded-full bg-blue-100 text-gov-navy";
+                btnMon.className = "px-4 py-2.5 text-xs sm:text-sm font-medium rounded-t-lg text-blue-100 hover:text-white hover:bg-white/10 flex items-center gap-2 transition shrink-0";
+                badgeMon.className = "px-2 py-0.5 text-[11px] font-bold rounded-full bg-white/15 text-white";
+                refreshKinerjaAll();
+            }
+        }
+
+        // =========================================================================
+        // 4. HELPER TANGGAL, FORMATTER & RENDERING MONITORING
+        // =========================================================================
+        const RAPAT_PEMBAHASAN_STAGES = [
+            "Belum Rapat Pembahasan",
+            "Rapat Pembahasan Ke-1",
+            "Rapat Pembahasan Ke-2",
+            "Rapat Pembahasan Ke-3",
+            "Rapat Pembahasan Ke-4",
+            "Rapat Pembahasan Ke-5",
+            "Rapat Pembahasan Ke-6",
+            "Rapat Pembahasan Lanjutan (> Ke-6)",
+            "Selesai Pembahasan"
+        ];
+
+        function normalizeRapatStatus(rawStatus) {
+            if (!rawStatus) return "Belum Rapat Pembahasan";
+            if (rawStatus === "Rencana") return "Belum Rapat Pembahasan";
+            if (rawStatus === "Sedang Dikerjakan") return "Rapat Pembahasan Ke-1";
+            if (rawStatus === "Selesai") return "Selesai Pembahasan";
+            return rawStatus;
+        }
+
+        function formatDateIndo(dateStr) {
+            if (!dateStr) return "-";
+            const months = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
+            const parts = dateStr.split("-");
+            if (parts.length !== 3) return dateStr;
+            return `${parseInt(parts[2], 10)} ${months[parseInt(parts[1], 10) - 1] || parts[1]} ${parts[0]}`;
+        }
+
+        function formatTanggalDenganHari(dateStr) {
+            if (!dateStr) return "-";
+            const parts = dateStr.split("-");
+            if (parts.length !== 3) return dateStr;
+            const localDate = new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10), 12, 0, 0);
+            try {
+                return localDate.toLocaleDateString("id-ID", { weekday: "long", day: "2-digit", month: "long", year: "numeric" });
+            } catch (e) {
+                return dateStr;
+            }
+        }
+
+        function getTodayISO() {
+            const now = new Date();
+            return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+        }
+
+        function escapeHTML(str) {
+            if (!str) return "";
+            return String(str).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+        }
+
+        function countAllRequestFiles(item) {
+            if (!item || !item.stageFiles) return 0;
+            let count = 0;
+            for (let s = 1; s <= 8; s++) {
+                if (Array.isArray(item.stageFiles[s])) count += item.stageFiles[s].length;
+            }
+            return count;
+        }
+
+        function updateKPIs() {
+            document.getElementById("kpi-total").textContent = requests.length;
+            document.getElementById("kpi-translation").textContent = requests.filter(r => r.currentStage >= 1 && r.currentStage <= 2).length;
+            document.getElementById("kpi-review").textContent = requests.filter(r => r.currentStage >= 3 && r.currentStage <= 7).length;
+            document.getElementById("kpi-completed").textContent = requests.filter(r => r.currentStage === 8).length;
+            document.getElementById("tab-badge-monitoring").textContent = requests.length;
+        }
+
+        function populateFilterDropdowns() {
+            const agencySelect = document.getElementById("filter-agency");
+            const yearSelect = document.getElementById("filter-year");
+            const currentAgency = agencySelect.value;
+            const currentYear = yearSelect.value;
+
+            const agencies = [...new Set(requests.map(r => r.agency))].sort();
+            const years = [...new Set(requests.map(r => (r.dateReceived || "").substring(0, 4)).filter(Boolean))].sort().reverse();
+
+            agencySelect.innerHTML = `<option value="ALL">Semua Instansi (${agencies.length})</option>` +
+                agencies.map(a => `<option value="${escapeHTML(a)}">${escapeHTML(a)}</option>`).join("");
+            yearSelect.innerHTML = `<option value="ALL">Semua Tahun</option>` +
+                years.map(y => `<option value="${y}">${y}</option>`).join("");
+
+            if (agencies.includes(currentAgency)) agencySelect.value = currentAgency;
+            if (years.includes(currentYear)) yearSelect.value = currentYear;
+        }
+
+        function getFilteredRequests() {
+            const search = document.getElementById("filter-search").value.trim().toLowerCase();
+            const stageFilter = document.getElementById("filter-stage").value;
+            const agencyFilter = document.getElementById("filter-agency").value;
+            const yearFilter = document.getElementById("filter-year").value;
+
+            return requests.filter(item => {
+                if (search) {
+                    const haystack = [
+                        item.regulationTitle, item.regulationType, item.agency, item.incomingLetter, item.pic,
+                        item.docs?.stage6Paraf?.number, item.docs?.stage7Pengajuan?.number, item.docs?.stage8HasilResmi?.number
+                    ].join(" ").toLowerCase();
+                    if (!haystack.includes(search)) return false;
+                }
+                if (stageFilter !== "ALL") {
+                    if (stageFilter === "GROUP_TRANSLATION" && (item.currentStage < 1 || item.currentStage > 2)) return false;
+                    else if (stageFilter === "GROUP_REVIEW" && (item.currentStage < 3 || item.currentStage > 7)) return false;
+                    else if (stageFilter !== "GROUP_TRANSLATION" && stageFilter !== "GROUP_REVIEW" && item.currentStage !== parseInt(stageFilter, 10)) return false;
+                }
+                if (agencyFilter !== "ALL" && item.agency !== agencyFilter) return false;
+                if (yearFilter !== "ALL" && !(item.dateReceived || "").startsWith(yearFilter)) return false;
+                return true;
+            });
+        }
+
+        function renderTable() {
+            const filtered = getFilteredRequests();
+            const tbody = document.getElementById("table-body");
+            const emptyState = document.getElementById("empty-state");
+
+            document.getElementById("showing-count").textContent = filtered.length;
+            document.getElementById("total-count").textContent = requests.length;
+
+            if (filtered.length === 0) {
+                tbody.innerHTML = "";
+                emptyState.classList.remove("hidden");
+                const titleEl = document.getElementById("empty-state-title");
+                const descEl = document.getElementById("empty-state-desc");
+                const resetBtn = document.getElementById("btn-empty-reset-filter");
+
+                if (requests.length === 0) {
+                    titleEl.textContent = "Belum Ada Data Permohonan Penerjemahan";
+                    descEl.textContent = "Silakan tambahkan permohonan penerjemahan peraturan baru untuk mulai memantau progres 8 tahapan proses.";
+                    resetBtn.classList.add("hidden");
+                } else {
+                    titleEl.textContent = "Tidak Ada Data yang Sesuai Filter";
+                    descEl.textContent = "Tidak ditemukan permohonan yang cocok dengan filter yang dipilih.";
+                    resetBtn.classList.remove("hidden");
+                }
+                return;
+            }
+
+            emptyState.classList.add("hidden");
+
+            tbody.innerHTML = filtered.map((item, idx) => {
+                const stageObj = STAGES.find(s => s.id === item.currentStage) || STAGES[0];
+                const percent = Math.round((item.currentStage / 8) * 100);
+                const lastUpdateDate = item.history?.[item.currentStage]?.date || item.dateReceived;
+                const totalFiles = countAllRequestFiles(item);
+                const currentStageFiles = item.stageFiles?.[item.currentStage] || [];
+
+                const d6 = item.docs?.stage6Paraf;
+                const d7 = item.docs?.stage7Pengajuan;
+                const d8 = item.docs?.stage8HasilResmi;
+
+                let docSummaryHtml = `<div class="space-y-1.5 text-[11px]">`;
+                if (totalFiles > 0) {
+                    docSummaryHtml += `
+                        <div class="flex items-center justify-between gap-1.5 text-gov-navy bg-blue-50 px-2 py-1 rounded border border-blue-200 font-semibold">
+                            <span><i class="fa-solid fa-paperclip mr-1"></i>Total ${totalFiles} Berkas (.docx/.pdf)</span>
+                            <button onclick="openDetailModal('${item.id}')" class="underline text-[10px] hover:text-blue-900">Lihat</button>
+                        </div>`;
+                }
+                if (currentStageFiles.length > 0) {
+                    docSummaryHtml += currentStageFiles.map(f => getFileBadgeHtml(f, "")).join("");
+                }
+                if (d6 && (d6.number || d6.file)) {
+                    docSummaryHtml += `<div class="flex items-start gap-1.5 text-orange-800 bg-orange-50 px-2 py-1 rounded border border-orange-200"><i class="fa-solid fa-stamp mt-0.5 shrink-0"></i><div class="truncate"><span class="font-semibold">Hasil Paraf:</span> ${escapeHTML(d6.number || d6.file)}</div></div>`;
+                }
+                if (d7 && (d7.number || d7.file)) {
+                    docSummaryHtml += `<div class="flex items-start gap-1.5 text-blue-800 bg-blue-50 px-2 py-1 rounded border border-blue-200"><i class="fa-solid fa-file-signature mt-0.5 shrink-0"></i><div class="truncate"><span class="font-semibold">Pengajuan Dirjen:</span> ${escapeHTML(d7.number || d7.file)}</div></div>`;
+                }
+                if (d8 && (d8.number || d8.file)) {
+                    docSummaryHtml += `<div class="flex items-start gap-1.5 text-emerald-800 bg-emerald-50 px-2 py-1 rounded border border-emerald-200"><i class="fa-solid fa-circle-check mt-0.5 shrink-0"></i><div class="truncate"><span class="font-semibold">Hasil Resmi:</span> ${escapeHTML(d8.number || d8.file)}</div></div>`;
+                }
+                if (totalFiles === 0 && (!d6 || (!d6.number && !d6.file)) && (!d7 || (!d7.number && !d7.file)) && (!d8 || (!d8.number && !d8.file))) {
+                    docSummaryHtml += `<span class="text-slate-400 italic">Belum ada berkas / surat resmi</span>`;
+                }
+                docSummaryHtml += `</div>`;
+
+                return `
+                    <tr class="hover:bg-blue-50/40 transition group">
+                        <td class="py-3.5 px-4 text-center font-semibold text-slate-500 align-top">${idx + 1}</td>
+                        <td class="py-3.5 px-4 align-top whitespace-nowrap">
+                            <div class="font-semibold text-slate-800 text-xs">${formatDateIndo(item.dateReceived)}</div>
+                            ${item.incomingLetter ? `<div class="text-[11px] text-slate-500 mt-0.5 font-mono">${escapeHTML(item.incomingLetter)}</div>` : ""}
+                        </td>
+                        <td class="py-3.5 px-4 align-top">
+                            <span class="inline-block text-[10px] font-bold uppercase tracking-wide px-2 py-0.5 rounded bg-slate-100 text-slate-700 mb-1">${escapeHTML(item.regulationType)}</span>
+                            <div onclick="openDetailModal('${item.id}')" class="font-semibold text-slate-900 text-xs sm:text-sm leading-snug hover:text-gov-navy cursor-pointer transition">${escapeHTML(item.regulationTitle)}</div>
+                            <div class="text-[11px] text-slate-500 mt-1"><i class="fa-solid fa-user-tie mr-1 text-slate-400"></i>${escapeHTML(item.pic)}</div>
+                        </td>
+                        <td class="py-3.5 px-4 align-top"><div class="font-semibold text-slate-800 text-xs">${escapeHTML(item.agency)}</div></td>
+                        <td class="py-3.5 px-4 align-top">
+                            <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-semibold ${stageObj.badgeClass}">
+                                <i class="fa-solid ${stageObj.icon}"></i>
+                                <span>Tahap ${item.currentStage}/8: ${escapeHTML(stageObj.shortName)}</span>
+                            </div>
+                            <div class="mt-2 flex items-center gap-2">
+                                <div class="flex-1 bg-slate-200 rounded-full h-1.5 overflow-hidden"><div class="${stageObj.barColor} h-1.5 rounded-full" style="width: ${percent}%"></div></div>
+                                <span class="text-[11px] font-bold text-slate-600">${percent}%</span>
+                            </div>
+                            <div class="text-[10px] text-slate-400 mt-1">Update: ${formatDateIndo(lastUpdateDate)}</div>
+                        </td>
+                        <td class="py-3.5 px-4 align-top">${docSummaryHtml}</td>
+                        <td class="py-3.5 px-4 align-top text-center">
+                            <div class="flex items-center justify-center gap-1.5">
+                                <button onclick="openDetailModal('${item.id}')" class="px-2.5 py-1.5 rounded-lg bg-gov-navy hover:bg-blue-800 text-white text-xs font-semibold shadow-xs transition flex items-center gap-1" title="Lihat Lini Masa & Update Status">
+                                    <i class="fa-solid fa-sliders"></i><span>Progres</span>
+                                </button>
+                                <button onclick="openEditModal('${item.id}')" class="p-1.5 rounded-lg bg-slate-100 hover:bg-amber-100 text-slate-600 hover:text-amber-700 transition" title="Edit Informasi Dasar">
+                                    <i class="fa-solid fa-pen"></i>
+                                </button>
+                                <button onclick="confirmDelete('${item.id}')" class="p-1.5 rounded-lg bg-slate-100 hover:bg-red-100 text-slate-600 hover:text-red-600 transition" title="Hapus Permohonan">
+                                    <i class="fa-solid fa-trash-can"></i>
+                                </button>
+                            </div>
+                        </td>
+                    </tr>
+                `;
+            }).join("");
+        }
+
+        function refreshAll() {
+            updateKPIs();
+            populateFilterDropdowns();
+            renderTable();
+            document.getElementById("tab-badge-kinerja").textContent = kinerjaList.length;
+        }
+
+        function applyFilters() { renderTable(); }
+        function quickFilter(mode) {
+            const stageSelect = document.getElementById("filter-stage");
+            if (mode === "ALL") stageSelect.value = "ALL";
+            else if (mode === "TRANSLATION") stageSelect.value = "GROUP_TRANSLATION";
+            else if (mode === "REVIEW_PARAF") stageSelect.value = "GROUP_REVIEW";
+            else if (mode === "COMPLETED") stageSelect.value = "8";
+            applyFilters();
+        }
+        function resetFilters() {
+            document.getElementById("filter-search").value = "";
+            document.getElementById("filter-stage").value = "ALL";
+            document.getElementById("filter-agency").value = "ALL";
+            document.getElementById("filter-year").value = "ALL";
+            applyFilters();
+        }
+
+        // =========================================================================
+        // 6. MODAL TAMBAH & EDIT PERMOHONAN
+        // =========================================================================
+        function openModal(id) {
+            const el = document.getElementById(id);
+            el.classList.remove("hidden");
+            el.classList.add("flex");
+        }
+        function closeModal(id) {
+            const el = document.getElementById(id);
+            el.classList.add("hidden");
+            el.classList.remove("flex");
+        }
+
+        function renderFormInitialFiles() {
+            const listEl = document.getElementById("form-initial-files-list");
+            const counterEl = document.getElementById("form-files-counter");
+            const uploadWrap = document.getElementById("form-initial-upload-wrap");
+
+            counterEl.textContent = `${tempFormFiles.length}/2 File`;
+            uploadWrap.classList.toggle("hidden", tempFormFiles.length >= 2);
+
+            listEl.innerHTML = tempFormFiles.length === 0
+                ? `<p class="text-[11px] text-slate-400 italic">Belum ada file dilampirkan untuk tahap ini.</p>`
+                : tempFormFiles.map((f, idx) => getFileBadgeHtml(f, `removeFormInitialFile(${idx})`)).join("");
+        }
+
+        async function handleFormInitialFileUpload(inputEl) {
+            const files = Array.from(inputEl.files || []);
+            if (!files.length) return;
+
+            for (const file of files) {
+                if (tempFormFiles.length >= 2) {
+                    showToast("Maksimal 2 file (.docx/.pdf) per tahapan.", "error");
+                    break;
+                }
+                if (!isValidWordOrPdf(file)) {
+                    showToast(`Format "${file.name}" ditolak. Hanya menerima .doc, .docx, atau .pdf.`, "error");
+                    continue;
+                }
+                try {
+                    showToast(`Mengunggah "${file.name}" ke Supabase Storage...`, "info");
+                    const uploadedMeta = await uploadFileToCloud(file);
+                    tempFormFiles.push(uploadedMeta);
+                    showToast(`"${file.name}" berhasil diunggah.`, "success");
+                } catch (e) {
+                    console.error("Gagal mengunggah file:", e);
+                    showToast(e.message || `Gagal mengunggah "${file.name}".`, "error");
+                }
+            }
+            inputEl.value = "";
+            renderFormInitialFiles();
+        }
+
+        async function removeFormInitialFile(index) {
+            const target = tempFormFiles[index];
+            if (target) {
+                await deleteFileFromCloud(target);
+                tempFormFiles.splice(index, 1);
+                renderFormInitialFiles();
+                showToast("Berkas dihapus.", "info");
+            }
+        }
+
+        function openAddModal() {
+            document.getElementById("modal-form-title").textContent = "Tambah Permohonan Penerjemahan Baru";
+            document.getElementById("form-id").value = "";
+            document.getElementById("form-date").value = getTodayISO();
+            document.getElementById("form-type").value = "Peraturan Pemerintah (PP)";
+            document.getElementById("form-title").value = "";
+            document.getElementById("form-agency").value = "";
+            document.getElementById("form-pic").value = "";
+            document.getElementById("form-incoming-letter").value = "";
+            document.getElementById("form-stage").value = "1";
+            document.getElementById("form-notes").value = "";
+            tempFormFiles = [];
+            renderFormInitialFiles();
+            openModal("modal-form");
+        }
+
+        function openEditModal(id) {
+            const item = requests.find(r => r.id === id);
+            if (!item) return;
+
+            document.getElementById("modal-form-title").textContent = "Edit Informasi Permohonan";
+            document.getElementById("form-id").value = item.id;
+            document.getElementById("form-date").value = item.dateReceived;
+            document.getElementById("form-type").value = item.regulationType;
+            document.getElementById("form-title").value = item.regulationTitle;
+            document.getElementById("form-agency").value = item.agency;
+            document.getElementById("form-pic").value = item.pic;
+            document.getElementById("form-incoming-letter").value = item.incomingLetter || "";
+            document.getElementById("form-stage").value = String(item.currentStage);
+            document.getElementById("form-notes").value = item.notes || "";
+
+            tempFormFiles = [...(item.stageFiles?.[item.currentStage] || [])];
+            renderFormInitialFiles();
+            openModal("modal-form");
+        }
+
+        async function handleFormSubmit(event) {
+            event.preventDefault();
+            const btn = document.getElementById("btn-submit-request");
+            btn.disabled = true;
+
+            try {
+                const id = document.getElementById("form-id").value;
+                const dateReceived = document.getElementById("form-date").value;
+                const regulationType = document.getElementById("form-type").value;
+                const regulationTitle = document.getElementById("form-title").value.trim();
+                const agency = document.getElementById("form-agency").value.trim();
+                const pic = document.getElementById("form-pic").value.trim();
+                const incomingLetter = document.getElementById("form-incoming-letter").value.trim();
+                const stage = parseInt(document.getElementById("form-stage").value, 10);
+                const notes = document.getElementById("form-notes").value.trim();
+
+                let targetItem = null;
+
+                if (id) {
+                    const idx = requests.findIndex(r => r.id === id);
+                    if (idx !== -1) {
+                        targetItem = requests[idx];
+                        targetItem.dateReceived = dateReceived;
+                        targetItem.regulationType = regulationType;
+                        targetItem.regulationTitle = regulationTitle;
+                        targetItem.agency = agency;
+                        targetItem.pic = pic;
+                        targetItem.incomingLetter = incomingLetter;
+                        targetItem.currentStage = stage;
+                        targetItem.notes = notes;
+                        if (!targetItem.stageFiles) targetItem.stageFiles = {};
+                        targetItem.stageFiles[stage] = [...tempFormFiles];
+                        if (!targetItem.history[stage]) {
+                            targetItem.history[stage] = { date: getTodayISO(), note: "Status diperbarui melalui form edit" };
+                        }
+                    }
+                } else {
+                    const newId = "REQ-" + Date.now();
+                    const history = {};
+                    for (let s = 1; s <= stage; s++) {
+                        history[s] = { date: dateReceived, note: s === stage ? "Tahap awal pencatatan permohonan" : "Tahapan telah dilalui" };
+                    }
+                    const stageFiles = {};
+                    if (tempFormFiles.length > 0) stageFiles[stage] = [...tempFormFiles];
+
+                    targetItem = {
+                        id: newId,
+                        dateReceived,
+                        regulationType,
+                        regulationTitle,
+                        agency,
+                        incomingLetter,
+                        pic,
+                        currentStage: stage,
+                        notes,
+                        history,
+                        stageFiles,
+                        docs: {
+                            stage6Paraf: { number: "", file: "" },
+                            stage7Pengajuan: { number: "", file: "" },
+                            stage8HasilResmi: { number: "", file: "" }
+                        }
+                    };
+                    requests.unshift(targetItem);
+                }
+
+                if (targetItem) {
+                    await upsertRequestToCloud(targetItem);
+                }
+
+                tempFormFiles = [];
+                refreshAll();
+                closeModal("modal-form");
+                showToast(isCloudConnected ? "Data tersimpan ke Supabase!" : "Data tersimpan lokal (Supabase belum dihubungkan).", "success");
+            } catch (err) {
+                console.error("Gagal menyimpan permohonan:", err);
+                showToast(`Gagal menyimpan ke Supabase: ${err.message}`, "error");
+            } finally {
+                btn.disabled = false;
+            }
+        }
+
+        // =========================================================================
+        // 7. MODAL DETAIL TIMELINE & UPDATE PROGRES / UPLOAD FILE SEMUA TAHAP
+        // =========================================================================
+        function openDetailModal(id) {
+            const item = requests.find(r => r.id === id);
+            if (!item) return;
+            activeDetailId = id;
+
+            document.getElementById("detail-badge-type").textContent = item.regulationType;
+            document.getElementById("detail-badge-date").innerHTML = `<i class="fa-regular fa-calendar mr-1"></i>Masuk: ${formatDateIndo(item.dateReceived)} ${item.incomingLetter ? `(${escapeHTML(item.incomingLetter)})` : ""}`;
+            document.getElementById("detail-title").textContent = item.regulationTitle;
+            document.getElementById("detail-agency-pic").textContent = `${item.agency} • PIC: ${item.pic}`;
+
+            document.getElementById("update-id").value = item.id;
+            document.getElementById("update-stage-select").value = String(item.currentStage);
+            document.getElementById("update-stage-date").value = item.history?.[item.currentStage]?.date || getTodayISO();
+            document.getElementById("update-stage-note").value = item.history?.[item.currentStage]?.note || "";
+
+            const d6 = item.docs?.stage6Paraf || { number: "", file: "" };
+            const d7 = item.docs?.stage7Pengajuan || { number: "", file: "" };
+            const d8 = item.docs?.stage8HasilResmi || { number: "", file: "" };
+
+            document.getElementById("doc6-number").value = d6.number || "";
+            document.getElementById("doc6-file").value = d6.file || "";
+            document.getElementById("doc7-number").value = d7.number || "";
+            document.getElementById("doc7-file").value = d7.file || "";
+            document.getElementById("doc8-number").value = d8.number || "";
+            document.getElementById("doc8-file").value = d8.file || "";
+
+            updateDocStatusBadges(d6, d7, d8);
+            renderDetailStepper(item);
+            renderAllStagesFileUploads(item);
+            highlightRelevantDocBox();
+
+            document.getElementById("btn-next-stage").classList.toggle("hidden", item.currentStage >= 8);
+            openModal("modal-detail");
+        }
+
+        function renderAllStagesFileUploads(item) {
+            const container = document.getElementById("detail-all-stages-files");
+            const totalBadge = document.getElementById("detail-total-files-badge");
+            if (!item.stageFiles) item.stageFiles = {};
+
+            totalBadge.textContent = `${countAllRequestFiles(item)} File Tersimpan`;
+
+            container.innerHTML = STAGES.map(st => {
+                const files = item.stageFiles[st.id] || [];
+                const canUpload = files.length < 2;
+                const isActive = st.id === item.currentStage;
+
+                return `
+                    <div class="p-2.5 rounded-lg border ${isActive ? "border-blue-300 bg-blue-50/50" : "border-slate-200 bg-white"} space-y-1.5">
+                        <div class="flex items-center justify-between gap-1">
+                            <span class="text-[11px] font-bold text-slate-800 truncate" title="${escapeHTML(st.name)}">${st.id}. ${escapeHTML(st.shortName)}</span>
+                            <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded ${files.length > 0 ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-500"} shrink-0">${files.length}/2</span>
+                        </div>
+                        <div class="space-y-1">${files.map((f, fIdx) => getFileBadgeHtml(f, `deleteStageAttachedFile('${item.id}', ${st.id}, ${fIdx})`)).join("")}</div>
+                        ${canUpload ? `
+                        <div>
+                            <label class="cursor-pointer inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold bg-slate-100 hover:bg-blue-100 text-gov-navy rounded border border-slate-300 transition">
+                                <i class="fa-solid fa-plus"></i><span>Unggah .docx / .pdf</span>
+                                <input type="file" accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" multiple class="hidden" onchange="handleStageFileUpload(this, '${item.id}', ${st.id})">
+                            </label>
+                        </div>` : ""}
+                    </div>
+                `;
+            }).join("");
+        }
+
+        async function handleStageFileUpload(inputEl, reqId, stageNum) {
+            const item = requests.find(r => r.id === reqId);
+            if (!item) return;
+            if (!item.stageFiles) item.stageFiles = {};
+            if (!Array.isArray(item.stageFiles[stageNum])) item.stageFiles[stageNum] = [];
+
+            const files = Array.from(inputEl.files || []);
+            if (!files.length) return;
+
+            for (const file of files) {
+                if (item.stageFiles[stageNum].length >= 2) {
+                    showToast(`Tahap ${stageNum} sudah mencapai batas maksimal 2 file.`, "error");
+                    break;
+                }
+                if (!isValidWordOrPdf(file)) {
+                    showToast(`Format "${file.name}" ditolak. Gunakan .doc, .docx, atau .pdf.`, "error");
+                    continue;
+                }
+                try {
+                    showToast(`Mengunggah "${file.name}" ke Supabase...`, "info");
+                    const uploadedMeta = await uploadFileToCloud(file);
+                    item.stageFiles[stageNum].push(uploadedMeta);
+                    await upsertRequestToCloud(item);
+                    showToast(`Berkas Tahap ${stageNum} tersimpan di Supabase.`, "success");
+                } catch (e) {
+                    console.error("Gagal unggah berkas tahap:", e);
+                    showToast(e.message || `Gagal mengunggah "${file.name}".`, "error");
+                }
+            }
+
+            inputEl.value = "";
+            refreshAll();
+            renderDetailStepper(item);
+            renderAllStagesFileUploads(item);
+        }
+
+        async function deleteStageAttachedFile(reqId, stageNum, fileIndex) {
+            const item = requests.find(r => r.id === reqId);
+            if (!item || !item.stageFiles || !Array.isArray(item.stageFiles[stageNum])) return;
+
+            const target = item.stageFiles[stageNum][fileIndex];
+            if (target) {
+                await deleteFileFromCloud(target);
+                item.stageFiles[stageNum].splice(fileIndex, 1);
+                await upsertRequestToCloud(item);
+                refreshAll();
+                renderDetailStepper(item);
+                renderAllStagesFileUploads(item);
+                showToast("Berkas berhasil dihapus.", "info");
+            }
+        }
+
+        function updateDocStatusBadges(d6, d7, d8) {
+            const setBadge = (elId, hasData) => {
+                const el = document.getElementById(elId);
+                el.textContent = hasData ? "Tercatat" : "Belum Ada";
+                el.className = hasData
+                    ? "text-[10px] font-semibold px-2 py-0.5 rounded bg-emerald-100 text-emerald-800"
+                    : "text-[10px] font-semibold px-2 py-0.5 rounded bg-slate-200 text-slate-600";
+            };
+            setBadge("badge-doc-6", Boolean(d6.number || d6.file));
+            setBadge("badge-doc-7", Boolean(d7.number || d7.file));
+            setBadge("badge-doc-8", Boolean(d8.number || d8.file));
+        }
+
+        function highlightRelevantDocBox() {
+            const selectedStage = parseInt(document.getElementById("update-stage-select").value, 10);
+            [6, 7, 8].forEach(num => {
+                const box = document.getElementById(`doc-box-${num}`);
+                if (selectedStage === num) {
+                    box.classList.add("ring-2", "ring-amber-400", "bg-amber-50/40", "border-amber-300");
+                    box.classList.remove("bg-slate-50/50", "border-slate-200");
+                } else {
+                    box.classList.remove("ring-2", "ring-amber-400", "bg-amber-50/40", "border-amber-300");
+                    box.classList.add("bg-slate-50/50", "border-slate-200");
+                }
+            });
+        }
+
+        function renderDetailStepper(item) {
+            const percent = Math.round((item.currentStage / 8) * 100);
+            document.getElementById("detail-progress-pill").textContent = `Tahap ${item.currentStage} dari 8 (${percent}%)`;
+            document.getElementById("detail-progress-bar").style.width = `${percent}%`;
+
+            const container = document.getElementById("detail-stepper");
+            container.innerHTML = STAGES.map((st, index) => {
+                const isDone = st.id < item.currentStage || (st.id === 8 && item.currentStage === 8);
+                const isCurrent = st.id === item.currentStage && item.currentStage < 8;
+                const hist = item.history?.[st.id];
+                const stFiles = item.stageFiles?.[st.id] || [];
+
+                let circleClass = "bg-white border-2 border-slate-300 text-slate-400";
+                let titleClass = "text-slate-500 font-medium";
+                let lineClass = "bg-slate-200";
+
+                if (isDone) {
+                    circleClass = "bg-emerald-600 border-2 border-emerald-600 text-white";
+                    titleClass = "text-slate-900 font-semibold";
+                    lineClass = "bg-emerald-500";
+                } else if (isCurrent) {
+                    circleClass = "bg-amber-500 border-2 border-amber-500 text-white ring-4 ring-amber-100";
+                    titleClass = "text-gov-navy font-bold";
+                }
+
+                let stageFilesHtml = stFiles.length > 0 ? `<div class="mt-1.5 space-y-1">${stFiles.map(f => getFileBadgeHtml(f, "")).join("")}</div>` : "";
+                let extraDocHtml = "";
+                if (st.id === 6 && (item.docs?.stage6Paraf?.number || item.docs?.stage6Paraf?.file)) {
+                    extraDocHtml = `<div class="mt-1 text-[11px] text-orange-800 bg-orange-50 border border-orange-200 rounded px-2 py-1"><i class="fa-solid fa-stamp mr-1"></i><strong>Surat Hasil Paraf:</strong> ${escapeHTML(item.docs.stage6Paraf.number)}</div>`;
+                }
+                if (st.id === 7 && (item.docs?.stage7Pengajuan?.number || item.docs?.stage7Pengajuan?.file)) {
+                    extraDocHtml = `<div class="mt-1 text-[11px] text-blue-800 bg-blue-50 border border-blue-200 rounded px-2 py-1"><i class="fa-solid fa-file-signature mr-1"></i><strong>Surat Pengajuan Dirjen PP:</strong> ${escapeHTML(item.docs.stage7Pengajuan.number)}</div>`;
+                }
+                if (st.id === 8 && (item.docs?.stage8HasilResmi?.number || item.docs?.stage8HasilResmi?.file)) {
+                    extraDocHtml = `<div class="mt-1 text-[11px] text-emerald-800 bg-emerald-50 border border-emerald-200 rounded px-2 py-1"><i class="fa-solid fa-certificate mr-1"></i><strong>Surat Hasil Terjemahan Resmi:</strong> ${escapeHTML(item.docs.stage8HasilResmi.number)}</div>`;
+                }
+
+                return `
+                    <div class="relative flex gap-3.5 pb-4 last:pb-0">
+                        ${index < STAGES.length - 1 ? `<div class="absolute left-3.5 top-7 bottom-0 w-0.5 ${lineClass}"></div>` : ""}
+                        <div class="w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold shrink-0 z-10 ${circleClass}">${isDone ? '<i class="fa-solid fa-check"></i>' : st.id}</div>
+                        <div class="flex-1 pt-0.5 min-w-0">
+                            <div class="flex flex-wrap items-center justify-between gap-1">
+                                <p class="text-xs ${titleClass}">${escapeHTML(st.name)}</p>
+                                ${hist?.date ? `<span class="text-[10px] font-medium px-2 py-0.5 rounded bg-slate-200/70 text-slate-700">${formatDateIndo(hist.date)}</span>` : ""}
+                            </div>
+                            ${hist?.note ? `<p class="text-[11px] text-slate-500 mt-0.5">${escapeHTML(hist.note)}</p>` : ""}
+                            ${stageFilesHtml}
+                            ${extraDocHtml}
+                        </div>
+                    </div>
+                `;
+            }).join("");
+        }
+
+        function advanceOneStage() {
+            const select = document.getElementById("update-stage-select");
+            const current = parseInt(select.value, 10);
+            if (current < 8) {
+                select.value = String(current + 1);
+                document.getElementById("update-stage-date").value = getTodayISO();
+                document.getElementById("update-stage-note").value = `Lanjut ke ${STAGES[current].shortName}`;
+                highlightRelevantDocBox();
+                showToast(`Tahapan dinaikkan ke Tahap ${current + 1}. Klik "Simpan Pembaruan" untuk menyimpan.`, "info");
+            }
+        }
+
+        async function handleStageUpdate(event) {
+            event.preventDefault();
+            const btn = document.getElementById("btn-save-stage");
+            btn.disabled = true;
+
+            try {
+                const id = document.getElementById("update-id").value;
+                const item = requests.find(r => r.id === id);
+                if (!item) return;
+
+                const newStage = parseInt(document.getElementById("update-stage-select").value, 10);
+                const stageDate = document.getElementById("update-stage-date").value || getTodayISO();
+                const stageNote = document.getElementById("update-stage-note").value.trim();
+
+                item.currentStage = newStage;
+                if (!item.history) item.history = {};
+                item.history[newStage] = { date: stageDate, note: stageNote || `Status diperbarui ke ${STAGES[newStage - 1].shortName}` };
+
+                for (let s = 1; s < newStage; s++) {
+                    if (!item.history[s]) item.history[s] = { date: item.dateReceived, note: "Tahapan telah diselesaikan" };
+                }
+
+                item.docs = {
+                    stage6Paraf: { number: document.getElementById("doc6-number").value.trim(), file: document.getElementById("doc6-file").value.trim() },
+                    stage7Pengajuan: { number: document.getElementById("doc7-number").value.trim(), file: document.getElementById("doc7-file").value.trim() },
+                    stage8HasilResmi: { number: document.getElementById("doc8-number").value.trim(), file: document.getElementById("doc8-file").value.trim() }
+                };
+
+                await upsertRequestToCloud(item);
+                refreshAll();
+                openDetailModal(id);
+                showToast("Progres tahapan & surat resmi berhasil diperbarui di Supabase.", "success");
+            } catch (err) {
+                console.error("Gagal memperbarui tahapan:", err);
+                showToast(`Gagal memperbarui ke Supabase: ${err.message}`, "error");
+            } finally {
+                btn.disabled = false;
+            }
+        }
+
+        // =========================================================================
+        // 8. HAPUS DATA
+        // =========================================================================
+        async function purgeRequestFiles(item) {
+            if (!item || !item.stageFiles) return;
+            for (let s = 1; s <= 8; s++) {
+                for (const f of (item.stageFiles[s] || [])) {
+                    await deleteFileFromCloud(f);
+                }
+            }
+        }
+
+        function confirmDelete(id) {
+            const item = requests.find(r => r.id === id);
+            if (!item) return;
+
+            document.getElementById("confirm-title").textContent = "Hapus Data Permohonan?";
+            document.getElementById("confirm-message").textContent = `Anda akan menghapus permohonan "${item.regulationTitle}" dari ${item.agency} beserta seluruh lampiran berkasnya dari Supabase.`;
+
+            const actionBtn = document.getElementById("confirm-action-btn");
+            actionBtn.textContent = "Ya, Hapus Data";
+            actionBtn.onclick = async () => {
+                try {
+                    await purgeRequestFiles(item);
+                    requests = requests.filter(r => r.id !== id);
+                    await deleteRequestFromCloud(id);
+                    refreshAll();
+                    closeModal("modal-confirm");
+                    showToast("Permohonan berhasil dihapus dari Supabase.", "success");
+                } catch (err) {
+                    showToast(`Gagal menghapus: ${err.message}`, "error");
+                }
+            };
+
+            openModal("modal-confirm");
+        }
+
+        function openConfirmClearAllModal() {
+            if (requests.length === 0) {
+                showToast("Daftar permohonan monitoring sudah kosong.", "info");
+                return;
+            }
+            document.getElementById("confirm-title").textContent = "Hapus Seluruh Data Permohonan?";
+            document.getElementById("confirm-message").textContent = `Anda akan menghapus semua (${requests.length}) data permohonan penerjemahan secara permanen dari Supabase.`;
+
+            const actionBtn = document.getElementById("confirm-action-btn");
+            actionBtn.textContent = "Ya, Kosongkan Semua";
+            actionBtn.onclick = async () => {
+                try {
+                    for (const reqItem of requests) {
+                        await purgeRequestFiles(reqItem);
+                        await deleteRequestFromCloud(reqItem.id);
+                    }
+                    requests = [];
+                    saveLocalCache();
+                    resetFilters();
+                    refreshAll();
+                    closeModal("modal-confirm");
+                    showToast("Seluruh data permohonan berhasil dihapus.", "success");
+                } catch (err) {
+                    showToast(`Gagal mengosongkan data: ${err.message}`, "error");
+                }
+            };
+
+            openModal("modal-confirm");
+        }
+
+        // =========================================================================
+        // 9. EKSPOR MONITORING KE PDF
+        // =========================================================================
+        function exportMonitoringPDF() {
+            const dataToExport = getFilteredRequests();
+            if (dataToExport.length === 0) {
+                showToast("Tidak ada data permohonan untuk diekspor ke PDF.", "error");
+                return;
+            }
+            const { jsPDF } = window.jspdf;
+            const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
+            const pageWidth = doc.internal.pageSize.getWidth();
+            const pageHeight = doc.internal.pageSize.getHeight();
+
+            doc.setFillColor(30, 58, 138);
+            doc.rect(14, 12, pageWidth - 28, 22, "F");
+            doc.setTextColor(255, 255, 255);
+            doc.setFont("helvetica", "bold");
+            doc.setFontSize(11);
+            doc.text("DIREKTORAT JENDERAL PERATURAN PERUNDANG-UNDANGAN", pageWidth / 2, 19.5, { align: "center" });
+            doc.setFontSize(13);
+            doc.text("LAPORAN MONITORING PERMOHONAN PENERJEMAHAN PERATURAN", pageWidth / 2, 26.5, { align: "center" });
+            doc.setFont("helvetica", "normal");
+            doc.setFontSize(8.5);
+            doc.text(`Dicetak pada: ${formatTanggalDenganHari(getTodayISO())}   |   Total Data Ditampilkan: ${dataToExport.length} Permohonan`, pageWidth / 2, 31.5, { align: "center" });
+
+            const tableBody = dataToExport.map((item, idx) => {
+                const st = STAGES.find(s => s.id === item.currentStage) || STAGES[0];
+                const pct = Math.round((item.currentStage / 8) * 100);
+                const lastDate = item.history?.[item.currentStage]?.date || item.dateReceived;
+                const fileTotal = countAllRequestFiles(item);
+
+                const docLines = [];
+                if (fileTotal > 0) docLines.push(`• Lampiran Berkas: ${fileTotal} file`);
+                if (item.docs?.stage6Paraf?.number) docLines.push(`• Hasil Paraf Eselon II: ${item.docs.stage6Paraf.number}`);
+                if (item.docs?.stage7Pengajuan?.number) docLines.push(`• Pengajuan TTD Dirjen: ${item.docs.stage7Pengajuan.number}`);
+                if (item.docs?.stage8HasilResmi?.number) docLines.push(`• Hasil Terjemahan Resmi: ${item.docs.stage8HasilResmi.number}`);
+                if (docLines.length === 0) docLines.push("-");
+
+                return [
+                    idx + 1,
+                    `${formatDateIndo(item.dateReceived)}${item.incomingLetter ? `\nNo: ${item.incomingLetter}` : ""}`,
+                    `[${item.regulationType}]\n${item.regulationTitle}\nPIC: ${item.pic}`,
+                    item.agency,
+                    `Tahap ${item.currentStage}/8 (${pct}%)\n${st.name}\nUpdate: ${formatDateIndo(lastDate)}`,
+                    docLines.join("\n")
+                ];
+            });
+
+            doc.autoTable({
+                startY: 40,
+                head: [["No", "Tgl Masuk & No. Surat", "Nama Peraturan & PIC", "Instansi Pemohon", "Tahapan Proses Saat Ini", "Keterangan Berkas & Surat Resmi"]],
+                body: tableBody,
+                theme: "grid",
+                styles: { font: "helvetica", fontSize: 8, cellPadding: 2.8, textColor: [30, 41, 59], lineColor: [203, 213, 225], lineWidth: 0.2, valign: "top" },
+                headStyles: { fillColor: [30, 58, 138], textColor: [255, 255, 255], fontStyle: "bold", halign: "center" },
+                columnStyles: { 0: { cellWidth: 10, halign: "center" }, 1: { cellWidth: 34 }, 2: { cellWidth: 78 }, 3: { cellWidth: 40 }, 4: { cellWidth: 52 }, 5: { cellWidth: 55 } }
+            });
+
+            doc.save(`Laporan_Monitoring_Penerjemahan_DitjenPP_${getTodayISO()}.pdf`);
+            showToast(`Laporan PDF berhasil diunduh (${dataToExport.length} data).`, "success");
+        }
+
+        // =========================================================================
+        // 10. MODUL RENCANA KINERJA HARIAN
+        // =========================================================================
+        function getFilteredKinerja() {
+            const search = document.getElementById("kinerja-filter-search").value.trim().toLowerCase();
+            const startDate = document.getElementById("kinerja-filter-start").value;
+            const endDate = document.getElementById("kinerja-filter-end").value;
+            const statusFilter = document.getElementById("kinerja-filter-status").value;
+
+            return kinerjaList.filter(item => {
+                const normalizedStatus = normalizeRapatStatus(item.status);
+                if (search) {
+                    const hay = `${item.activity} ${item.output} ${normalizedStatus} ${formatTanggalDenganHari(item.date)} ${item.notes || ""} ${item.linkedRegTitle || ""}`.toLowerCase();
+                    if (!hay.includes(search)) return false;
+                }
+                if (startDate && item.date < startDate) return false;
+                if (endDate && item.date > endDate) return false;
+                if (statusFilter !== "ALL") {
+                    if (statusFilter === "GROUP_RAPAT") {
+                        if (normalizedStatus === "Belum Rapat Pembahasan" || normalizedStatus === "Selesai Pembahasan") return false;
+                    } else if (normalizedStatus !== statusFilter) return false;
+                }
+                return true;
+            }).sort((a, b) => (b.date || "").localeCompare(a.date || ""));
+        }
+
+        function updateKinerjaKPIs() {
+            const total = kinerjaList.length;
+            const belumRapat = kinerjaList.filter(k => normalizeRapatStatus(k.status) === "Belum Rapat Pembahasan").length;
+            const selesaiPembahasan = kinerjaList.filter(k => normalizeRapatStatus(k.status) === "Selesai Pembahasan").length;
+            document.getElementById("kpi-kinerja-total").textContent = total;
+            document.getElementById("kpi-kinerja-rencana").textContent = belumRapat;
+            document.getElementById("kpi-kinerja-proses").textContent = total - belumRapat - selesaiPembahasan;
+            document.getElementById("kpi-kinerja-selesai").textContent = selesaiPembahasan;
+            document.getElementById("tab-badge-kinerja").textContent = total;
+        }
+
+        function renderKinerjaTable() {
+            const filtered = getFilteredKinerja();
+            const tbody = document.getElementById("kinerja-table-body");
+            const emptyState = document.getElementById("kinerja-empty-state");
+
+            document.getElementById("kinerja-showing-count").textContent = filtered.length;
+            document.getElementById("kinerja-total-count").textContent = kinerjaList.length;
+
+            if (filtered.length === 0) {
+                tbody.innerHTML = "";
+                emptyState.classList.remove("hidden");
+                return;
+            }
+            emptyState.classList.add("hidden");
+
+            tbody.innerHTML = filtered.map((item, idx) => {
+                const statusLabel = normalizeRapatStatus(item.status);
+                let statusBadge = "bg-slate-100 text-slate-700 border-slate-300";
+                let statusIcon = "fa-clock";
+                if (statusLabel === "Selesai Pembahasan") {
+                    statusBadge = "bg-emerald-100 text-emerald-800 border-emerald-300";
+                    statusIcon = "fa-circle-check";
+                } else if (statusLabel.startsWith("Rapat Pembahasan")) {
+                    statusBadge = "bg-indigo-100 text-indigo-800 border-indigo-300";
+                    statusIcon = "fa-users-rectangle";
+                }
+
+                const kFiles = Array.isArray(item.files) ? item.files : [];
+                const filesHtml = kFiles.length > 0
+                    ? `<div class="space-y-1">${kFiles.map(f => getFileBadgeHtml(f, "")).join("")}</div>`
+                    : `<span class="text-slate-400 italic text-xs">Tidak ada berkas</span>`;
+
+                return `
+                    <tr class="hover:bg-blue-50/40 transition">
+                        <td class="py-3.5 px-4 text-center font-semibold text-slate-500 align-top">${idx + 1}</td>
+                        <td class="py-3.5 px-4 align-top">
+                            <div class="font-semibold text-slate-800 text-xs leading-snug">${escapeHTML(formatTanggalDenganHari(item.date))}</div>
+                            ${item.time ? `<div class="text-[11px] text-slate-500 mt-0.5"><i class="fa-regular fa-clock mr-1"></i>${escapeHTML(item.time)}</div>` : ""}
+                        </td>
+                        <td class="py-3.5 px-4 align-top">
+                            ${item.linkedRegTitle ? `<div class="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded bg-blue-50 text-gov-navy border border-blue-200 mb-1"><i class="fa-solid fa-link"></i><span class="truncate max-w-[260px]">${escapeHTML(item.linkedRegTitle)}</span></div>` : ""}
+                            <div class="font-medium text-slate-900 text-xs sm:text-sm leading-snug">${escapeHTML(item.activity)}</div>
+                        </td>
+                        <td class="py-3.5 px-4 align-top"><span class="inline-block text-xs font-semibold text-slate-700 bg-slate-100 px-2.5 py-1 rounded-lg border border-slate-200">${escapeHTML(item.output)}</span></td>
+                        <td class="py-3.5 px-4 align-top"><span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-semibold ${statusBadge}"><i class="fa-solid ${statusIcon}"></i><span>${escapeHTML(statusLabel)}</span></span></td>
+                        <td class="py-3.5 px-4 align-top">${filesHtml}</td>
+                        <td class="py-3.5 px-4 align-top text-xs text-slate-600">${item.notes ? escapeHTML(item.notes) : '<span class="text-slate-400 italic">-</span>'}</td>
+                        <td class="py-3.5 px-4 align-top text-center">
+                            <div class="flex items-center justify-center gap-1.5">
+                                ${statusLabel !== "Selesai Pembahasan" ? `
+                                <button onclick="advanceKinerjaRapat('${item.id}')" class="p-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 transition" title="Lanjut Rapat Berikutnya"><i class="fa-solid fa-forward-step"></i></button>
+                                <button onclick="markKinerjaDone('${item.id}')" class="p-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 transition" title="Tandai Selesai"><i class="fa-solid fa-check"></i></button>` : ""}
+                                <button onclick="openEditKinerjaModal('${item.id}')" class="p-1.5 rounded-lg bg-slate-100 hover:bg-amber-100 text-slate-600 hover:text-amber-700 transition" title="Edit"><i class="fa-solid fa-pen"></i></button>
+                                <button onclick="confirmDeleteKinerja('${item.id}')" class="p-1.5 rounded-lg bg-slate-100 hover:bg-red-100 text-slate-600 hover:text-red-600 transition" title="Hapus"><i class="fa-solid fa-trash-can"></i></button>
+                            </div>
+                        </td>
+                    </tr>
+                `;
+            }).join("");
+        }
+
+        function refreshKinerjaAll() { updateKinerjaKPIs(); renderKinerjaTable(); }
+        function resetKinerjaFilters() {
+            document.getElementById("kinerja-filter-search").value = "";
+            document.getElementById("kinerja-filter-start").value = "";
+            document.getElementById("kinerja-filter-end").value = "";
+            document.getElementById("kinerja-filter-status").value = "ALL";
+            renderKinerjaTable();
+        }
+
+        function populateLinkedRegulationOptions(selectedId = "") {
+            const select = document.getElementById("kinerja-linked-reg");
+            select.innerHTML = `<option value="">-- Input Manual / Tidak Terkait Peraturan Tertentu --</option>` +
+                requests.map(r => `<option value="${r.id}">${escapeHTML(r.regulationType)} - ${escapeHTML(r.regulationTitle)}</option>`).join("");
+            select.value = selectedId;
+        }
+
+        function applyLinkedRegulation() {
+            const regId = document.getElementById("kinerja-linked-reg").value;
+            if (!regId) return;
+            const reg = requests.find(r => r.id === regId);
+            const activityBox = document.getElementById("kinerja-activity");
+            if (reg && !activityBox.value.trim()) {
+                const st = STAGES.find(s => s.id === reg.currentStage);
+                activityBox.value = `Melaksanakan tahapan "${st ? st.name : "penerjemahan"}" untuk ${reg.regulationTitle} (${reg.agency})`;
+            }
+        }
+
+        function renderKinerjaModalFiles() {
+            const listEl = document.getElementById("kinerja-modal-files-list");
+            const counterEl = document.getElementById("kinerja-files-counter");
+            const uploadWrap = document.getElementById("kinerja-modal-upload-wrap");
+
+            counterEl.textContent = `${tempKinerjaFiles.length}/2 File`;
+            uploadWrap.classList.toggle("hidden", tempKinerjaFiles.length >= 2);
+
+            listEl.innerHTML = tempKinerjaFiles.length === 0
+                ? `<p class="text-[11px] text-slate-400 italic">Belum ada file bukti/hasil kinerja diunggah.</p>`
+                : tempKinerjaFiles.map((f, idx) => getFileBadgeHtml(f, `removeKinerjaModalFile(${idx})`)).join("");
+        }
+
+        async function handleKinerjaFileUpload(inputEl) {
+            const files = Array.from(inputEl.files || []);
+            if (!files.length) return;
+
+            for (const file of files) {
+                if (tempKinerjaFiles.length >= 2) {
+                    showToast("Maksimal 2 file (.docx/.pdf) per kegiatan.", "error");
+                    break;
+                }
+                if (!isValidWordOrPdf(file)) {
+                    showToast(`Format "${file.name}" ditolak. Hanya menerima .doc, .docx, atau .pdf.`, "error");
+                    continue;
+                }
+                try {
+                    showToast(`Mengunggah "${file.name}" ke Supabase...`, "info");
+                    const uploadedMeta = await uploadFileToCloud(file);
+                    tempKinerjaFiles.push(uploadedMeta);
+                    showToast(`"${file.name}" berhasil diunggah.`, "success");
+                } catch (e) {
+                    showToast(e.message || `Gagal mengunggah "${file.name}".`, "error");
+                }
+            }
+            inputEl.value = "";
+            renderKinerjaModalFiles();
+        }
+
+        async function removeKinerjaModalFile(index) {
+            const target = tempKinerjaFiles[index];
+            if (target) {
+                await deleteFileFromCloud(target);
+                tempKinerjaFiles.splice(index, 1);
+                renderKinerjaModalFiles();
+                showToast("Berkas kinerja dihapus.", "info");
+            }
+        }
+
+        function openAddKinerjaModal() {
+            document.getElementById("modal-kinerja-title").textContent = "Tambah Rencana Kinerja Harian";
+            document.getElementById("kinerja-id").value = "";
+            document.getElementById("kinerja-date").value = getTodayISO();
+            document.getElementById("kinerja-time").value = "";
+            populateLinkedRegulationOptions("");
+            document.getElementById("kinerja-activity").value = "";
+            document.getElementById("kinerja-output").value = "";
+            document.getElementById("kinerja-status").value = "Belum Rapat Pembahasan";
+            document.getElementById("kinerja-notes").value = "";
+            tempKinerjaFiles = [];
+            renderKinerjaModalFiles();
+            openModal("modal-kinerja-form");
+        }
+
+        function openEditKinerjaModal(id) {
+            const item = kinerjaList.find(k => k.id === id);
+            if (!item) return;
+
+            document.getElementById("modal-kinerja-title").textContent = "Edit Rencana Kinerja Harian";
+            document.getElementById("kinerja-id").value = item.id;
+            document.getElementById("kinerja-date").value = item.date;
+            document.getElementById("kinerja-time").value = item.time || "";
+            populateLinkedRegulationOptions(item.linkedRegId || "");
+            document.getElementById("kinerja-activity").value = item.activity;
+            document.getElementById("kinerja-output").value = item.output;
+            document.getElementById("kinerja-status").value = normalizeRapatStatus(item.status);
+            document.getElementById("kinerja-notes").value = item.notes || "";
+            tempKinerjaFiles = Array.isArray(item.files) ? [...item.files] : [];
+            renderKinerjaModalFiles();
+            openModal("modal-kinerja-form");
+        }
+
+        async function handleKinerjaSubmit(event) {
+            event.preventDefault();
+            const btn = document.getElementById("btn-submit-kinerja");
+            btn.disabled = true;
+
+            try {
+                const id = document.getElementById("kinerja-id").value;
+                const date = document.getElementById("kinerja-date").value;
+                const time = document.getElementById("kinerja-time").value.trim();
+                const linkedRegId = document.getElementById("kinerja-linked-reg").value;
+                const linkedReg = linkedRegId ? requests.find(r => r.id === linkedRegId) : null;
+                const linkedRegTitle = linkedReg ? linkedReg.regulationTitle : "";
+                const activity = document.getElementById("kinerja-activity").value.trim();
+                const output = document.getElementById("kinerja-output").value.trim();
+                const status = normalizeRapatStatus(document.getElementById("kinerja-status").value);
+                const notes = document.getElementById("kinerja-notes").value.trim();
+
+                let targetItem = null;
+
+                if (id) {
+                    const idx = kinerjaList.findIndex(k => k.id === id);
+                    if (idx !== -1) {
+                        kinerjaList[idx] = { ...kinerjaList[idx], date, time, linkedRegId, linkedRegTitle, activity, output, status, notes, files: [...tempKinerjaFiles] };
+                        targetItem = kinerjaList[idx];
+                    }
+                } else {
+                    targetItem = { id: "KIN-" + Date.now(), date, time, linkedRegId, linkedRegTitle, activity, output, status, notes, files: [...tempKinerjaFiles] };
+                    kinerjaList.unshift(targetItem);
+                }
+
+                if (targetItem) await upsertKinerjaToCloud(targetItem);
+                tempKinerjaFiles = [];
+                refreshKinerjaAll();
+                closeModal("modal-kinerja-form");
+                showToast("Rencana kinerja harian tersimpan di Supabase.", "success");
+            } catch (err) {
+                showToast(`Gagal menyimpan: ${err.message}`, "error");
+            } finally {
+                btn.disabled = false;
+            }
+        }
+
+        async function advanceKinerjaRapat(id) {
+            const item = kinerjaList.find(k => k.id === id);
+            if (!item) return;
+            const idx = RAPAT_PEMBAHASAN_STAGES.indexOf(normalizeRapatStatus(item.status));
+            if (idx !== -1 && idx < RAPAT_PEMBAHASAN_STAGES.length - 1) {
+                item.status = RAPAT_PEMBAHASAN_STAGES[idx + 1];
+                await upsertKinerjaToCloud(item);
+                refreshKinerjaAll();
+                showToast(`Status diperbarui menjadi "${item.status}".`, "info");
+            }
+        }
+
+        async function markKinerjaDone(id) {
+            const item = kinerjaList.find(k => k.id === id);
+            if (!item) return;
+            item.status = "Selesai Pembahasan";
+            await upsertKinerjaToCloud(item);
+            refreshKinerjaAll();
+            showToast("Kegiatan ditandai Selesai Pembahasan.", "success");
+        }
+
+        function confirmDeleteKinerja(id) {
+            const item = kinerjaList.find(k => k.id === id);
+            if (!item) return;
+
+            document.getElementById("confirm-title").textContent = "Hapus Rencana Kinerja?";
+            document.getElementById("confirm-message").textContent = `Anda akan menghapus catatan kegiatan "${item.activity}" dari Supabase.`;
+
+            const actionBtn = document.getElementById("confirm-action-btn");
+            actionBtn.textContent = "Ya, Hapus";
+            actionBtn.onclick = async () => {
+                if (Array.isArray(item.files)) {
+                    for (const f of item.files) await deleteFileFromCloud(f);
+                }
+                kinerjaList = kinerjaList.filter(k => k.id !== id);
+                await deleteKinerjaFromCloud(id);
+                refreshKinerjaAll();
+                closeModal("modal-confirm");
+                showToast("Rencana kinerja berhasil dihapus.", "success");
+            };
+
+            openModal("modal-confirm");
+        }
+
+        function openConfirmClearKinerjaModal() {
+            if (kinerjaList.length === 0) return;
+            document.getElementById("confirm-title").textContent = "Hapus Seluruh Data Kinerja Harian?";
+            document.getElementById("confirm-message").textContent = `Anda akan menghapus semua (${kinerjaList.length}) catatan rencana kinerja harian dari Supabase.`;
+
+            const actionBtn = document.getElementById("confirm-action-btn");
+            actionBtn.textContent = "Ya, Kosongkan Semua";
+            actionBtn.onclick = async () => {
+                for (const k of kinerjaList) {
+                    if (Array.isArray(k.files)) {
+                        for (const f of k.files) await deleteFileFromCloud(f);
+                    }
+                    await deleteKinerjaFromCloud(k.id);
+                }
+                kinerjaList = [];
+                saveLocalCache();
+                refreshKinerjaAll();
+                closeModal("modal-confirm");
+                showToast("Seluruh data rencana kinerja berhasil dihapus.", "success");
+            };
+
+            openModal("modal-confirm");
+        }
+
+        function exportKinerjaPDF() {
+            const dataToExport = getFilteredKinerja();
+            if (dataToExport.length === 0) {
+                showToast("Tidak ada data rencana kinerja harian untuk diekspor ke PDF.", "error");
+                return;
+            }
+            const { jsPDF } = window.jspdf;
+            const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
+            const pageWidth = doc.internal.pageSize.getWidth();
+
+            const nama = (document.getElementById("profile-nama")?.value || "").trim() || "............................................................";
+            const nip = (document.getElementById("profile-nip")?.value || "").trim() || "........................................";
+            const jabatan = (document.getElementById("profile-jabatan")?.value || "").trim() || "Penerjemah / Pelaksana";
+            const unit = (document.getElementById("profile-unit")?.value || "").trim() || "Direktorat Jenderal Peraturan Perundang-undangan";
+
+            doc.setFillColor(30, 58, 138);
+            doc.rect(14, 12, pageWidth - 28, 20, "F");
+            doc.setTextColor(255, 255, 255);
+            doc.setFont("helvetica", "bold");
+            doc.setFontSize(10);
+            doc.text(unit.toUpperCase(), pageWidth / 2, 19, { align: "center" });
+            doc.setFontSize(12.5);
+            doc.text("LAPORAN RENCANA & REALISASI KINERJA HARIAN", pageWidth / 2, 26.5, { align: "center" });
+
+            doc.setTextColor(30, 41, 59);
+            doc.setFontSize(8.5);
+            doc.text(`Nama / NIP : ${nama} (${nip})   |   Jabatan : ${jabatan}`, 14, 38);
+
+            const tableBody = dataToExport.map((item, idx) => [
+                idx + 1,
+                `${formatTanggalDenganHari(item.date)}${item.time ? `\n(${item.time})` : ""}`,
+                item.linkedRegTitle ? `[${item.linkedRegTitle}]\n${item.activity}` : item.activity,
+                item.output,
+                normalizeRapatStatus(item.status),
+                (item.files || []).map(f => `• ${f.name}`).join("\n") || "-",
+                item.notes || "-"
+            ]);
+
+            doc.autoTable({
+                startY: 42,
+                head: [["No", "Hari, Tanggal", "Uraian Kegiatan", "Target Output", "Rapat Pembahasan", "Dokumen", "Keterangan"]],
+                body: tableBody,
+                theme: "grid",
+                styles: { font: "helvetica", fontSize: 7.5, cellPadding: 2.3 },
+                headStyles: { fillColor: [30, 58, 138], textColor: [255, 255, 255] }
+            });
+
+            doc.save(`Rencana_Kinerja_Harian_${getTodayISO()}.pdf`);
+            showToast("Laporan Kinerja Harian PDF berhasil diunduh.", "success");
+        }
+
+        // =========================================================================
+        // 11. TOAST & INISIALISASI APLIKASI
+        // =========================================================================
+        function showToast(message, type = "info") {
+            const container = document.getElementById("toast-container");
+            const toast = document.createElement("div");
+
+            let bgClass = "bg-slate-900 text-white";
+            let iconClass = "fa-circle-info text-blue-400";
+            if (type === "success") { bgClass = "bg-emerald-800 text-white"; iconClass = "fa-circle-check text-emerald-300"; }
+            else if (type === "error") { bgClass = "bg-red-800 text-white"; iconClass = "fa-circle-exclamation text-red-300"; }
+
+            toast.className = `pointer-events-auto flex items-center gap-2.5 px-4 py-3 rounded-xl shadow-lg text-xs font-medium transition-all duration-300 ${bgClass}`;
+            toast.innerHTML = `<i class="fa-solid ${iconClass} text-sm"></i><span>${escapeHTML(message)}</span>`;
+
+            container.appendChild(toast);
+            setTimeout(() => {
+                toast.classList.add("opacity-0", "translate-y-2");
+                setTimeout(() => toast.remove(), 300);
+            }, 3400);
+        }
+
+        window.addEventListener("DOMContentLoaded", async () => {
+            document.getElementById("header-current-date").textContent = formatTanggalDenganHari(getTodayISO());
+            initSupabaseClient();
+            await syncFromCloud(false);
+        });
+    </script>
+</body>
+</html>
